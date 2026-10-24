@@ -169,6 +169,17 @@ namespace QuickLook.Plugin.AudioViewer.Settings
             set => SettingHelper.Set("WaveformAutoFit", value, Domain);
         }
 
+        /// <summary>
+        /// Open each file zoomed to fit the whole track; otherwise at the detailed 80 px/s
+        /// scale. The zoom level itself is never persisted: durations differ too much for
+        /// one level to suit the next file.
+        /// </summary>
+        public static bool FitOnOpen
+        {
+            get => SettingHelper.Get("FitOnOpen", true, Domain);
+            set => SettingHelper.Set("FitOnOpen", value, Domain);
+        }
+
         /// <summary>Mark waveform columns that the lane edge cut off.</summary>
         public static bool WaveformShowClipping
         {

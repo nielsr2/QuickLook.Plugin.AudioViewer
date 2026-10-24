@@ -313,6 +313,7 @@ namespace QuickLook.Plugin.AudioViewer
             LayoutCombo.SelectedIndex = (int)PluginSettings.Layout;
             StereoModeCombo.SelectedIndex = (int)PluginSettings.StereoMode;
             AutoFitCheck.IsChecked = PluginSettings.WaveformAutoFit;
+            FitOnOpenCheck.IsChecked = PluginSettings.FitOnOpen;
             ClipMarkCheck.IsChecked = PluginSettings.WaveformShowClipping;
             GainSliderCheck.IsChecked = PluginSettings.ShowGainSlider;
             TimeDensityCombo.SelectedIndex = (int)PluginSettings.TimeAxisDensity;
@@ -1030,6 +1031,15 @@ namespace QuickLook.Plugin.AudioViewer
             else SetWaveformGain(1.0, fromAutoFit: false);
         }
 
+        private void FitOnOpenCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_initializingSettings) return;
+            PluginSettings.FitOnOpen = FitOnOpenCheck.IsChecked == true;
+            // Apply immediately, like the auto-fit toggle above.
+            if (PluginSettings.FitOnOpen) ZoomToFit();
+            else ApplyZoom(TimelinePxPerSec, 0);
+        }
+
         private void ClipMarkCheck_Changed(object sender, RoutedEventArgs e)
         {
             if (_initializingSettings) return;
@@ -1459,8 +1469,7 @@ namespace QuickLook.Plugin.AudioViewer
         {
             _durationSeconds = seconds;
             TimeAxis.Configure(seconds, PluginSettings.TimeAxisMinPxPerLabel);
-            bool fitOnOpen = true;   // Task 5: PluginSettings.FitOnOpen
-            if (fitOnOpen) ZoomToFit();
+            if (PluginSettings.FitOnOpen) ZoomToFit();
             else ApplyZoom(TimelinePxPerSec, 0);
             TimeAxis.Visibility = Visibility.Visible;
         }

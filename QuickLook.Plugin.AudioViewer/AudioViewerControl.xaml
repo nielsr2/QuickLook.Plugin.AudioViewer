@@ -375,6 +375,13 @@
                       Checked="GainSliderCheck_Changed" Unchecked="GainSliderCheck_Changed"
                       ToolTip="Add a vertical-zoom slider next to the time readout"/>
 
+            <CheckBox x:Name="FitOnOpenCheck" Content="Open fitted to the whole track"
+                      Foreground="{DynamicResource PrimaryText}"
+                      Checked="FitOnOpenCheck_Changed" Unchecked="FitOnOpenCheck_Changed"
+                      ToolTip="Otherwise open at the detailed 80 px/s scale"/>
+            <TextBlock Text="Ctrl + wheel zooms the time axis; Ctrl+0 or double-click the time axis fits."
+                       Style="{StaticResource SettingsFieldLabel}" TextWrapping="Wrap" Margin="0,2,0,8"/>
+
             <!-- Order is load-bearing: the handler casts SelectedIndex to TimeAxisDensity. -->
             <TextBlock Text="Time axis marks" Style="{StaticResource SettingsFieldLabel}"/>
             <ComboBox x:Name="TimeDensityCombo" Margin="0,0,0,8" SelectionChanged="TimeDensityCombo_Changed">
