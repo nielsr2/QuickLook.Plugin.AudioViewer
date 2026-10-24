@@ -51,8 +51,11 @@ recomputes the transform.
 
 Long files render in full: the waveform and spectrogram share one horizontally
 scrollable timeline (they stay aligned in time), and the view auto-follows the
-playhead during playback. Short files fill the pane with no scrollbar. The mouse
-wheel scrolls the timeline, and trackpad horizontal swipes scroll it directly.
+playhead during playback. Files open fitted to the whole track (switchable in
+settings). **Ctrl + wheel** or a trackpad pinch zooms the time axis around the pointer;
+**double-click the time axis** (or press `Ctrl+0`) to fit again. Zoom goes as deep as
+the detail computed on load, so very long files can't zoom as far as short ones. The
+mouse wheel scrolls the timeline, and trackpad horizontal swipes scroll it directly.
 
 ### Experimental
 
@@ -76,6 +79,8 @@ arrow keys switch files):
 | `J` / `L` | Seek back / forward 5 s |
 | `M` | Mute / unmute |
 | `+` / `-` | Volume up / down |
+| `0` | Reset waveform vertical zoom |
+| `Ctrl+0` | Fit the whole track |
 
 (Space and the arrow keys are intentionally left to QuickLook itself, which uses
 them to open/close previews and move between files.)

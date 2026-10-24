@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Files open fitted to the whole track instead of at a fixed 80 px/s. **Ctrl + wheel**
+  (or a trackpad pinch) zooms the time axis, keeping the time under the pointer in place;
+  double-click the time axis or press `Ctrl+0` to fit again. Zoom reaches as deep as the
+  detail computed on load, now 160 px/s for the waveform, so files under ~75 s gain real
+  detail when zoomed in, while very long files zoom less far. A new setting, "Open fitted
+  to the whole track", restores the old opening scale when unticked.
+- The zoomed-out waveform keeps every peak: it is reduced to one column per screen pixel
+  by min/max, rather than squeezed by the GPU, which could drop short transients.
+
 ### Changed
 - In the draggable file-info mode, the ✕ now minimizes the box to the ℹ pill instead of
   dismissing it; clicking the pill brings the box back where you left it.

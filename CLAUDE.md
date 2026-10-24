@@ -74,13 +74,15 @@ be linked from `README.md` — the link would be dead for anyone cloning the rep
   edges to the sample; the other spectrogram tests only assert a peak bin within
   ±1.5 bins and would not notice a whole-frame shift.
 - **The wave bitmap bakes in colour and gain.** `WaveformView` caches an ARGB
-  bitmap keyed on (waveform ref, lane pixel height, gain). Anything changing the
+  bitmap keyed on (waveform ref, lane pixel height, gain, rasterized columns — the
+  on-screen width, via a peak-exact `WaveformData.Downsample`). Anything changing the
   colour or the magnification must go through the same invalidation `SetTheme`
   does: drop the bitmap, reset every requested key, bump `_bitmapGeneration`.
 - **The plain mouse wheel is fully allocated** — horizontal timeline for
   mono/stereo, vertical lanes for multichannel. Alt+wheel is amplitude zoom,
-  Shift+wheel forces the time axis, and Ctrl is deliberately left free for a
-  future time zoom.
+  Shift+wheel forces the time axis, and Ctrl+wheel is time zoom (layout only:
+  `TimelineZoom` picks px/s between fit and the waveform's computed density;
+  nothing is recomputed). No wheel modifier is left free.
 - **Arrow keys belong to Explorer.** QuickLook opens its window with
   `ShowActivated="False"`. The arrows move Explorer's selection, and the host's
   keyboard hook sends a Switch message that re-reads that selection. Never call
