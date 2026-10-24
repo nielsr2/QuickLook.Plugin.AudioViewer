@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- In the draggable file-info mode, the ✕ now minimizes the box to the ℹ pill instead of
+  dismissing it; clicking the pill brings the box back where you left it.
+
 ## [1.6.1] — 2026-10-19
 
 ### Changed

@@ -863,12 +863,13 @@ namespace QuickLook.Plugin.AudioViewer
             {
                 // Unobtrusive pill; the box is revealed on hover (ShowHoverFileInfo) and
                 // auto-hides on mouse-leave. Not draggable; the ✕ is hidden until pinned.
+                InfoIcon.ToolTip = "Click to pin";
                 InfoIcon.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
                 FileInfoClose.Visibility = Visibility.Collapsed;
                 FileInfoPanel.Cursor = Cursors.Arrow;
                 FileInfoPanel.Visibility = Visibility.Collapsed; // shown only while hovering
             }
-            else // DraggableBox: today's behavior.
+            else // DraggableBox: box shown; the pill appears only once ✕ minimizes it.
             {
                 InfoIcon.Visibility = Visibility.Collapsed;
                 FileInfoClose.Visibility = Visibility.Visible;
@@ -901,8 +902,14 @@ namespace QuickLook.Plugin.AudioViewer
         // Clicking the pill toggles a pinned state so the box persists when not hovering.
         private void InfoIcon_Click(object sender, MouseButtonEventArgs e)
         {
-            if (!IsHoverInfoMode) return;
             e.Handled = true;
+            if (!IsHoverInfoMode)
+            {
+                // DraggableBox: the pill only exists while the box is minimized; clicking it
+                // restores the box at its remembered position (ApplyFileInfoMode does that).
+                ApplyFileInfoMode();
+                return;
+            }
             _infoPinned = !_infoPinned;
             if (_infoPinned)
             {
@@ -949,9 +956,11 @@ namespace QuickLook.Plugin.AudioViewer
                 FileInfoClose.Visibility = Visibility.Collapsed;
                 return;
             }
-            // DraggableBox: dismiss for this file only — leave the "Show file info" setting
-            // on, so a new file shows it again (unless the user unticks it in settings).
+            // DraggableBox: minimize to the ℹ pill so the box can be brought back. Leave the
+            // "Show file info" setting on, so a new file shows the full box again.
             FileInfoPanel.Visibility = Visibility.Collapsed;
+            InfoIcon.ToolTip = "Show file info";
+            InfoIcon.Visibility = Visibility.Visible;
         }
 
         private void FileInfoPanel_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
