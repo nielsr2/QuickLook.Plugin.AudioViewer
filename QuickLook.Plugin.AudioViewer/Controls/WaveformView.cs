@@ -25,14 +25,17 @@ namespace QuickLook.Plugin.AudioViewer.Controls
         // cheap playhead/separator vectors — no waveform re-rasterization.
         private ImageSource _waveBitmap;
 
-        // Rebuild key: the bitmap is valid only for the WaveformData reference AND the
-        // integer lanePixelHeight it was rasterized at (width is always Columns and is
-        // stretched horizontally, so it is deliberately NOT part of the key). The
-        // "requested" key is what the most recently spawned rebuild is building for, used
-        // to avoid spawning a duplicate rebuild every OnRender while one is already in
-        // flight for the same key.
+        // Rebuild key: the bitmap is valid only for the WaveformData reference, the integer
+        // lanePixelHeight, the gain AND the column count it was rasterized at. The column
+        // count follows the on-screen width (see TargetColumns): when the timeline is zoomed
+        // out below the data density, the data is peak-downsampled to one column per device
+        // pixel rather than letting the nearest-neighbour blit silently drop columns, which
+        // would make thin transients vanish. The "requested" key is what the most recently
+        // spawned rebuild is building for, used to avoid spawning a duplicate rebuild every
+        // OnRender while one is already in flight for the same key.
         private WaveformData _requestedWaveform;   // last-requested key (waveform ref)
         private int _requestedLanePx = -1;         // last-requested key (lanePixelHeight)
+        private int _requestedCols = -1;           // last-requested key (rasterized columns)
         private double _requestedGain = double.NaN; // last-requested key (vertical gain)
         private int _bitmapGeneration;             // staleness guard for async completions
 
@@ -59,9 +62,10 @@ namespace QuickLook.Plugin.AudioViewer.Controls
             LaneSeparatorBrush.Freeze();
             RebuildPens();
 
-            // The wave bitmap is intentionally 1px-per-column and stretched horizontally to
-            // fill; NearestNeighbor keeps the crisp per-column look of the old DrawLine
-            // rendering and avoids interpolation blur.
+            // The wave bitmap is 1px per column. Zoomed out, it is rasterized at the screen's
+            // own width (peak-downsampled), so it is never squeezed; zoomed in past the data,
+            // it is stretched, and NearestNeighbor keeps the crisp per-column look instead
+            // of an interpolation blur.
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
         }
 
@@ -107,6 +111,7 @@ namespace QuickLook.Plugin.AudioViewer.Controls
                 _waveBitmap = null;
                 _requestedWaveform = null;
                 _requestedLanePx = -1;
+                _requestedCols = -1;
                 _bitmapGeneration++;
                 InvalidateMeasure();
                 InvalidateVisual();
@@ -163,6 +168,7 @@ namespace QuickLook.Plugin.AudioViewer.Controls
             _waveBitmap = null;
             _requestedWaveform = null;
             _requestedLanePx = -1;
+            _requestedCols = -1;
             _requestedGain = double.NaN;
             _bitmapGeneration++;
             InvalidateVisual();
@@ -181,6 +187,16 @@ namespace QuickLook.Plugin.AudioViewer.Controls
         }
 
         private static double Clamp01(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
+
+        /// <summary>
+        /// Columns to rasterize: one per device pixel of the on-screen width, but never
+        /// more than the data has (zoomed in past the data, the bitmap is stretched).
+        /// </summary>
+        internal static int TargetColumns(double actualWidth, double dpiScaleX, int dataColumns)
+        {
+            int px = Math.Max(1, (int)Math.Ceiling(actualWidth * dpiScaleX));
+            return Math.Min(dataColumns, px);
+        }
 
         private static int ToArgb(Brush brush)
         {
@@ -211,22 +227,27 @@ namespace QuickLook.Plugin.AudioViewer.Controls
             int channels = _waveform.ChannelCount;
             // Mono/stereo stretch to fill; >=3ch pinned at LaneHeight (DIP).
             double laneHeightDIP = Math.Max(LaneHeight, h / channels);
-            double dpiY = VisualTreeHelper.GetDpi(this).DpiScaleY;
-            int lanePixelHeight = Math.Max(1, (int)Math.Round(laneHeightDIP * dpiY));
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int lanePixelHeight = Math.Max(1, (int)Math.Round(laneHeightDIP * dpi.DpiScaleY));
+            int cols = TargetColumns(w, dpi.DpiScaleX, _waveform.Columns);
 
             // Rebuild off-thread if stale: the bitmap must match the current waveform ref,
-            // lanePixelHeight AND gain. Guard on the last-requested key so we don't spawn a
-            // duplicate rebuild every OnRender while one is already in flight for this key.
+            // lanePixelHeight, gain AND column count. Guard on the last-requested key so we
+            // don't spawn a duplicate rebuild every OnRender while one is already in flight
+            // for this key. A width-only change keeps drawing the old bitmap, stretched,
+            // until the new one lands, so zooming never flashes blank.
             if (!ReferenceEquals(_requestedWaveform, _waveform)
                 || _requestedLanePx != lanePixelHeight
-                || _requestedGain != _gain)
+                || _requestedGain != _gain
+                || _requestedCols != cols)
             {
                 _requestedWaveform = _waveform;
                 _requestedLanePx = lanePixelHeight;
                 _requestedGain = _gain;
+                _requestedCols = cols;
 
                 int gen = ++_bitmapGeneration;
-                var wf = _waveform;
+                var src = _waveform;
                 int lph = lanePixelHeight;
                 int waveArgb = ToArgb(WaveBrush);
                 int bgArgb = ToArgb(BackgroundBrush);
@@ -235,6 +256,7 @@ namespace QuickLook.Plugin.AudioViewer.Controls
 
                 Task.Run(() =>
                 {
+                    var wf = src.Downsample(cols);
                     var px = WaveformRasterizer.RenderPixels(wf, lph, waveArgb, bgArgb, gain, clipArgb);
                     var bmp = WaveformRasterizer.ToBitmap(px, wf.Columns, wf.ChannelCount * lph);
                     bmp.Freeze();
