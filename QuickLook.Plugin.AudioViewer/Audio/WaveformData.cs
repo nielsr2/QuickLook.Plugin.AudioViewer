@@ -40,6 +40,44 @@ namespace QuickLook.Plugin.AudioViewer.Audio
             float[] combinedMin = null, float[] combinedMax = null)
             => new WaveformData(min, max, combinedMin, combinedMax);
 
+        /// <summary>
+        /// Reduce to <paramref name="columns"/> columns, each the min of mins and max of maxes
+        /// over its source span, so every peak survives. The view rasterizes this at its
+        /// on-screen width instead of letting a nearest-neighbour blit drop columns.
+        /// Returns this instance when no reduction is needed.
+        /// </summary>
+        public WaveformData Downsample(int columns)
+        {
+            int n = Columns;
+            if (columns < 1 || columns >= n) return this;
+
+            var min = new float[ChannelCount][];
+            var max = new float[ChannelCount][];
+            for (int ch = 0; ch < ChannelCount; ch++)
+            {
+                min[ch] = ReduceSpans(Min[ch], columns, Math.Min);
+                max[ch] = ReduceSpans(Max[ch], columns, Math.Max);
+            }
+            return new WaveformData(min, max,
+                CombinedMin == null ? null : ReduceSpans(CombinedMin, columns, Math.Min),
+                CombinedMax == null ? null : ReduceSpans(CombinedMax, columns, Math.Max));
+        }
+
+        private static float[] ReduceSpans(float[] src, int columns, Func<float, float, float> pick)
+        {
+            var dst = new float[columns];
+            long n = src.Length;
+            for (int i = 0; i < columns; i++)
+            {
+                int start = (int)(i * n / columns);
+                int end = (int)((i + 1) * n / columns);
+                float v = src[start];
+                for (int j = start + 1; j < end; j++) v = pick(v, src[j]);
+                dst[i] = v;
+            }
+            return dst;
+        }
+
         public static WaveformData Compute(WaveStream stream, int columns = 2000,
             CancellationToken token = default)
             => Compute(stream, columns, onProgress: null, token: token);
