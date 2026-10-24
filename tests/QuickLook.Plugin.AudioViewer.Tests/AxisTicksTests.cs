@@ -32,6 +32,17 @@ namespace QuickLook.Plugin.AudioViewer.Tests
             Assert.True(fine <= 2, $"expected a fine step for a short wide view, got {fine}");
         }
 
+        // An hour-long file fitted into an 860 px pane is ~0.24 px/s; the ladder must
+        // still produce a step that keeps labels at least minPxPerLabel apart.
+        [Fact]
+        public void TimeStepSeconds_HourLongFileAtFit_IsFinite()
+        {
+            double step = AxisTicks.TimeStepSeconds(3600, 860, 64);
+            Assert.False(double.IsNaN(step) || double.IsInfinity(step));
+            Assert.True(step > 0);
+            Assert.True(3600 / step <= 860 / 64.0 + 1, $"step {step} crowds the labels");
+        }
+
         [Fact]
         public void TimeTicks_StartAtZeroAndStayWithinDuration()
         {
