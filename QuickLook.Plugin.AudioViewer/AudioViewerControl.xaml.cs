@@ -114,19 +114,30 @@ namespace QuickLook.Plugin.AudioViewer
         private static readonly int[] FftSizes = { 512, 1024, 2048, 4096 };
         private static readonly int[] MaxFreqs = { 0, 20000, 10000, 5000 };
 
-        // Timeline sizing: the whole file is rendered at ~PxPerSec, bounded by
-        // MaxColumns (caps bitmap width/memory and STFT frame count). Short files
-        // fill the pane (MinWidth binding); long files scroll horizontally.
+        // Timeline sizing: the spectrogram is computed at ~TimelinePxPerSec and the waveform
+        // at ~WaveformPxPerSec, both bounded by MaxColumns (caps bitmap width/memory and STFT
+        // frame count). What is shown is a zoom over that: _pxPerSec, between fit (the whole
+        // file in the viewport) and the waveform's density. Zoom is layout only; nothing is
+        // recomputed. TimelinePxPerSec is also the "detailed" scale a file opens at when
+        // FitOnOpen is off.
         private const double TimelinePxPerSec = 80;
+        private const double WaveformPxPerSec = 160;
         private const int MinTimelineColumns = 800;
         private const int MaxTimelineColumns = 12000;
 
-        private static int TimelineColumns(double seconds)
+        // Current time zoom. _zoomFit = the view tracks the viewport width (re-fits on resize).
+        private double _pxPerSec = TimelinePxPerSec;
+        private bool _zoomFit = true;
+
+        private static int TimelineColumns(double seconds) => BoundedColumns(seconds * TimelinePxPerSec);
+
+        internal static int WaveformColumns(double seconds) => BoundedColumns(seconds * WaveformPxPerSec);
+
+        private static int BoundedColumns(double cols)
         {
-            int cols = (int)(seconds * TimelinePxPerSec);
-            if (cols < MinTimelineColumns) cols = MinTimelineColumns;
-            if (cols > MaxTimelineColumns) cols = MaxTimelineColumns;
-            return cols;
+            if (cols < MinTimelineColumns) return MinTimelineColumns;
+            if (cols > MaxTimelineColumns) return MaxTimelineColumns;
+            return (int)cols;
         }
 
         public AudioViewerControl(string path, ContextObject context)
@@ -550,7 +561,7 @@ namespace QuickLook.Plugin.AudioViewer
                         using (var scan = AudioReaderFactory.Create(_path))
                             result = WaveformData.Compute(
                                 scan,
-                                TimelineColumns(scan.TotalTime.TotalSeconds),
+                                WaveformColumns(scan.TotalTime.TotalSeconds),
                                 onProgress: snapshot =>
                                 {
                                     // Runs on the scan thread — all UI access via the dispatcher only.
@@ -793,11 +804,15 @@ namespace QuickLook.Plugin.AudioViewer
                 case Key.OemMinus:
                 case Key.Subtract: AdjustVolume(-0.05); e.Handled = true; break;
 
-                // Reset vertical zoom. "0" is the usual reset-zoom key and is unclaimed
-                // here; +/- deliberately stay on volume rather than changing meaning
-                // depending on where the pointer happens to be.
+                // "0" resets vertical zoom and Ctrl+0 fits the time axis; "0" is the usual
+                // reset-zoom key. +/- deliberately stay on volume rather than changing
+                // meaning depending on where the pointer happens to be.
                 case Key.D0:
-                case Key.NumPad0: SetWaveformGain(1.0, fromAutoFit: false); e.Handled = true; break;
+                case Key.NumPad0:
+                    if (Keyboard.Modifiers == ModifierKeys.Control) ZoomToFit();
+                    else SetWaveformGain(1.0, fromAutoFit: false);
+                    e.Handled = true;
+                    break;
             }
         }
 
@@ -1174,15 +1189,27 @@ namespace QuickLook.Plugin.AudioViewer
         // (the ScrollViewer only scrolls horizontally, so the wheel does nothing by default).
         private void ViewScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
         {
+            // Ctrl + wheel (and trackpad pinch, which WPF delivers as Ctrl + wheel) zooms the
+            // time axis around the pointer, anywhere over the timeline — including the lane
+            // stack, so it must come before the lane bail-out below. The anchor is taken
+            // relative to ViewScroll, not sender: the info overlays forward their wheel
+            // events here too.
+            if (Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                if (_durationSeconds > 0)
+                    ApplyZoom(TimelineZoom.Step(_pxPerSec, e.Delta), Mouse.GetPosition(ViewScroll).X);
+                e.Handled = true;
+                return;
+            }
+
             // Alt + wheel over the waveform magnifies it vertically.
             //
-            // This has to come first, before the lane-stack bail-out below, because this is
+            // This also has to come before the lane-stack bail-out below, because this is
             // a tunnelling PreviewMouseWheel on ViewScroll and WaveScroll would otherwise
             // consume the event. Alt rather than Ctrl: Ctrl is the conventional zoom
-            // modifier and is reserved for a future time zoom, which is the more common
-            // need. The plain wheel is already fully spoken for — horizontal timeline for
-            // mono/stereo, vertical lanes for multichannel — so there is no unmodified
-            // gesture left to take.
+            // modifier and belongs to the time zoom above. The plain wheel is already fully
+            // spoken for — horizontal timeline for mono/stereo, vertical lanes for
+            // multichannel — so there is no unmodified gesture left to take.
             if (Keyboard.Modifiers == ModifierKeys.Alt && WaveScroll.IsVisible && WaveScroll.IsMouseOver)
             {
                 SetWaveformGain(WaveformGain.Step(_waveformGain, e.Delta > 0 ? +1 : -1), fromAutoFit: false);
@@ -1427,22 +1454,79 @@ namespace QuickLook.Plugin.AudioViewer
             }
         }
 
-        /// <summary>Set the scrollable timeline width from the file duration.</summary>
+        /// <summary>Take the file duration and apply the initial zoom (fit, or the detailed scale).</summary>
         private void SetTimelineWidth(double seconds)
         {
             _durationSeconds = seconds;
-            double w = seconds * TimelinePxPerSec;
-            if (w > MaxTimelineColumns) w = MaxTimelineColumns;
-            if (w < 1) w = 1;
-            Timeline.Width = w; // MinWidth binding keeps short files filling the pane
-
-            // TimeAxis.Width is bound to Timeline.ActualWidth in XAML, so it matches the
-            // stretched width for short files too; here we only supply the duration.
             TimeAxis.Configure(seconds, PluginSettings.TimeAxisMinPxPerLabel);
-            // Seed the geometry from the width we just set, so the axis is correct on the
-            // very first paint; ViewScroll_ScrollChanged refines it once layout settles.
-            TimeAxis.SetGeometry(w, 0);
+            bool fitOnOpen = true;   // Task 5: PluginSettings.FitOnOpen
+            if (fitOnOpen) ZoomToFit();
+            else ApplyZoom(TimelinePxPerSec, 0);
             TimeAxis.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>
+        /// Set the time zoom, keeping the time under viewport x <paramref name="anchorX"/> in
+        /// place. Clamped to [fit, max]; at or below fit the view enters fit mode. Layout only.
+        /// </summary>
+        /// <remarks>
+        /// Not a manual scroll: _userScrolled is left alone, so auto-follow behaves as before.
+        /// Before the first layout the viewport is 0 wide; the intent is recorded and
+        /// ViewScroll_SizeChanged applies it once the viewport has a width.
+        /// </remarks>
+        private void ApplyZoom(double pxPerSec, double anchorX)
+        {
+            double d = _durationSeconds;
+            if (d <= 0) return;
+            double vw = ViewScroll.ViewportWidth;
+            if (vw <= 0)
+            {
+                _pxPerSec = pxPerSec;
+                _zoomFit = pxPerSec <= 0;
+                return;
+            }
+
+            double fit = TimelineZoom.FitPxPerSec(vw, d);
+            double max = TimelineZoom.MaxPxPerSec(WaveformColumns(d), d, fit);
+            double newPx = TimelineZoom.Clamp(pxPerSec, fit, max);
+            _zoomFit = newPx <= fit;
+
+            double oldWidth = Timeline.Width;
+            double oldPx = double.IsNaN(oldWidth) || oldWidth <= 0 ? newPx : oldWidth / d;
+            double newWidth = _zoomFit ? vw : newPx * d;
+            double offset = TimelineZoom.AnchoredOffset(oldPx, newPx, anchorX,
+                ViewScroll.HorizontalOffset, newWidth, vw);
+
+            _pxPerSec = newPx;
+            Timeline.Width = newWidth;
+            ViewScroll.UpdateLayout();   // so the new extent is real before scrolling into it
+            ViewScroll.ScrollToHorizontalOffset(offset);
+            // Seed the ruler now; ViewScroll_ScrollChanged refines it once layout settles.
+            TimeAxis.SetGeometry(newWidth, offset);
+        }
+
+        private void ZoomToFit() => ApplyZoom(0, 0);
+
+        // In fit mode the timeline follows the viewport; zoomed, it keeps its scale (and,
+        // with anchor 0, its left-edge time), re-clamped in case the window outgrew it.
+        private void ViewScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!e.WidthChanged || _durationSeconds <= 0) return;
+            ApplyZoom(_zoomFit ? 0 : _pxPerSec, 0);
+        }
+
+        // The spectrogram playhead's Margin is only written on Tick, so a zoom while paused
+        // would leave it at its old x.
+        private void Timeline_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (e.WidthChanged) UpdateSpectrogramPlayhead(SeekSlider.Value);
+        }
+
+        private void TimeAxis_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ClickCount != 2) return;
+            ZoomToFit();
+            e.Handled = true;
         }
 
         // Keep the time ruler aligned under the spectrogram as the shared timeline scrolls,

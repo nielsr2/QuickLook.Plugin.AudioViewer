@@ -75,6 +75,9 @@ namespace QuickLook.Plugin.AudioViewer.Controls
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth;
+            // Transparent fill so the whole strip takes the double-click-to-fit gesture, not
+            // just the pixels under labels and ticks.
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
             if (w <= 0 || _duration <= 0 || _timelineWidth <= 0) return;
 
             double pxPerSec = _timelineWidth / _duration;

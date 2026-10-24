@@ -463,8 +463,9 @@
         <ScrollViewer x:Name="ViewScroll" Focusable="False" HorizontalScrollBarVisibility="Hidden"
                       VerticalScrollBarVisibility="Disabled"
                       PreviewMouseWheel="ViewScroll_PreviewMouseWheel"
-                      ScrollChanged="ViewScroll_ScrollChanged">
-          <Grid x:Name="Timeline"
+                      ScrollChanged="ViewScroll_ScrollChanged"
+                      SizeChanged="ViewScroll_SizeChanged">
+          <Grid x:Name="Timeline" SizeChanged="Timeline_SizeChanged"
                 Height="{Binding ViewportHeight, ElementName=ViewScroll}"
                 MinWidth="{Binding ViewportWidth, ElementName=ViewScroll}">
             <Grid.RowDefinitions>
@@ -628,7 +629,9 @@
            RenderTransform, which WPF's layout clip silently truncated — see TimeRuler. -->
       <!-- Top-aligned: the scale badges beside it can make this row taller than the ruler. -->
       <Grid Grid.Column="1" Grid.Row="1" ClipToBounds="True" Height="18" VerticalAlignment="Top">
-        <ctl:TimeRuler x:Name="TimeAxis" Visibility="Collapsed"/>
+        <ctl:TimeRuler x:Name="TimeAxis" Visibility="Collapsed" Focusable="False"
+                       ToolTip="Ctrl + wheel to zoom · double-click to fit"
+                       MouseLeftButtonDown="TimeAxis_MouseLeftButtonDown"/>
       </Grid>
 
       <!-- Active scales, stacked in the otherwise empty corner under the frequency ruler:
