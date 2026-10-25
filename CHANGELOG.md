@@ -13,6 +13,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   detail computed on load, now 160 px/s for the waveform, so files under ~75 s gain real
   detail when zoomed in, while very long files zoom less far. A new setting, "Open fitted
   to the whole track", restores the old opening scale when unticked.
+- Deep zoom, on by default. Zooming past the detail computed on load re-reads and
+  redraws the visible part of the file at screen resolution, waveform and spectrogram
+  alike, so you can zoom down to individual samples. The overview stays underneath while
+  the detail renders, and the spectrogram detail is coloured against the overview, so the
+  colorbar still applies. Very long files stop short of sample level, since the timeline
+  is capped at 4 million pixels wide. Hover readouts read the detail.
+- A **Time zoom** setting in a new TIMELINE settings section: *Fixed scale* (the
+  original, unzoomable 80 px/s timeline), *Zoom within loaded detail*, or *Deep zoom*.
+  Deep zoom has its own settings: deepest zoom (1 ms / 0.1 ms per pixel / single
+  samples), whether to re-render the spectrogram too, and the spectrogram overlap.
+  "Open fitted to the whole track" and "Time axis marks" moved into the same section.
 - The zoomed-out waveform keeps every peak: it is reduced to one column per screen pixel
   by min/max, rather than squeezed by the GPU, which could drop short transients.
 

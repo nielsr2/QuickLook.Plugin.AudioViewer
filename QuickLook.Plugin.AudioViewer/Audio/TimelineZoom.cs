@@ -4,9 +4,10 @@ using QuickLook.Plugin.AudioViewer.Settings;
 namespace QuickLook.Plugin.AudioViewer.Audio
 {
     /// <summary>
-    /// Pure math behind the time zoom. Zoom is a layout change only: the timeline is
-    /// pxPerSec × duration wide, between "fit" (the whole file in the viewport) and the
-    /// density the waveform was actually computed at. Nothing is re-read or re-rendered.
+    /// Pure math behind the time zoom. The timeline is pxPerSec × duration wide, from
+    /// "fit" (the whole file in the viewport) up to the density the waveform was computed
+    /// at (Overview mode), or up to a deep-zoom limit (Deep mode, where the visible range
+    /// is re-rendered; see <see cref="DetailTiles"/>).
     /// </summary>
     internal static class TimelineZoom
     {

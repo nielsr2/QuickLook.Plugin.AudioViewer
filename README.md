@@ -53,9 +53,12 @@ Long files render in full: the waveform and spectrogram share one horizontally
 scrollable timeline (they stay aligned in time), and the view auto-follows the
 playhead during playback. Files open fitted to the whole track (switchable in
 settings). **Ctrl + wheel** or a trackpad pinch zooms the time axis around the pointer;
-**double-click the time axis** (or press `Ctrl+0`) to fit again. Zoom goes as deep as
-the detail computed on load, so very long files can't zoom as far as short ones. The
-mouse wheel scrolls the timeline, and trackpad horizontal swipes scroll it directly.
+**double-click the time axis** (or press `Ctrl+0`) to fit again. By default zoom goes
+past the detail computed on load: once you zoom in, the visible part is re-read and
+redrawn, so you can zoom down to individual samples. The **Time zoom** setting can
+instead keep zoom within the detail loaded up front (lighter, but long files can't zoom
+as far), or turn zoom off for the original fixed scale. The mouse wheel scrolls the
+timeline, and trackpad horizontal swipes scroll it directly.
 
 ### Experimental
 

@@ -60,11 +60,12 @@ be linked from `README.md` — the link would be dead for anyone cloning the rep
 
 - `docs/superpowers/specs/2026-08-01-navigation-zoom-pan-scroll-report.md` —
   how zooming, panning and scrolling work across every view type and input
-  device, the gesture conflicts, and a proposed resolution table. Note that no
-  real *zoom* exists on the time axis: the timeline is a fixed-scale render that
-  pans, and its px/s silently degrades on long files (80 px/s up to 150 s,
-  dropping toward 3.3 px/s for an hour-long file, because the width is capped at
-  12000 px).
+  device, the gesture conflicts, and a proposed resolution table. It predates time
+  zoom, and its "no real zoom" finding now describes only the Fixed mode.
+- `docs/superpowers/specs/2026-10-24-time-zoom-fit-*.md` and
+  `2026-10-25-deep-zoom-design.md`: time zoom. The considerations doc, the
+  Overview-mode design, and the Deep-mode design with its tile and alignment
+  maths.
 
 ## Things that are easy to get wrong
 
@@ -80,9 +81,20 @@ be linked from `README.md` — the link would be dead for anyone cloning the rep
   does: drop the bitmap, reset every requested key, bump `_bitmapGeneration`.
 - **The plain mouse wheel is fully allocated** — horizontal timeline for
   mono/stereo, vertical lanes for multichannel. Alt+wheel is amplitude zoom,
-  Shift+wheel forces the time axis, and Ctrl+wheel is time zoom (layout only:
-  `TimelineZoom` picks px/s between fit and the waveform's computed density;
-  nothing is recomputed). No wheel modifier is left free.
+  Shift+wheel forces the time axis, and Ctrl+wheel is time zoom. No wheel modifier
+  is left free. The zoom depends on `PluginSettings.TimeZoom`:
+  - **Fixed** is the pre-zoom 80 px/s timeline, where Ctrl+wheel pans.
+  - **Overview** is layout only: `TimelineZoom` picks px/s between fit and the
+    waveform's computed density.
+  - **Deep** zooms past that, up to `DeepZoomLimit`, but never wider than
+    `MaxDeepTimelineWidth` (4 M DIP). After a 150 ms settle, `RequestDetail`
+    re-reads the visible range ±½ viewport and lays the tiles over the stretched
+    overview: a waveform tile in `WaveformView.SetDetail`, and a spectrogram tile in
+    the `SpectrogramDetail` image, coloured against the overview's ceiling.
+    `DetailTiles` plans the reads. The spectrogram plan offsets the read so frame
+    centres land on the requested times; see STFT frame alignment below.
+  - One tile reader lives for the whole preview, guarded by `_tileReaderLock`.
+    `Unload` must never block on that lock.
 - **Arrow keys belong to Explorer.** QuickLook opens its window with
   `ShowActivated="False"`. The arrows move Explorer's selection, and the host's
   keyboard hook sends a Switch message that re-reads that selection. Never call
