@@ -28,6 +28,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   by min/max, rather than squeezed by the GPU, which could drop short transients.
 
 ### Changed
+- The settings sections are collapsible, and all start collapsed, so the flyout opens as
+  a short list of headings. Click a heading to expand or collapse it.
 - In the draggable file-info mode, the ✕ now minimizes the box to the ℹ pill instead of
   dismissing it; clicking the pill brings the box back where you left it.
 
