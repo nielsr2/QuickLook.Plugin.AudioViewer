@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-10-25
+
 ### Added
 - Files open fitted to the whole track instead of at a fixed 80 px/s. **Ctrl + wheel**
   (or a trackpad pinch) zooms the time axis, keeping the time under the pointer in place;
