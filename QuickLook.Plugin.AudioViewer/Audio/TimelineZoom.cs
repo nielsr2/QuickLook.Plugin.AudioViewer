@@ -1,4 +1,5 @@
 using System;
+using QuickLook.Plugin.AudioViewer.Settings;
 
 namespace QuickLook.Plugin.AudioViewer.Audio
 {
@@ -23,6 +24,33 @@ namespace QuickLook.Plugin.AudioViewer.Audio
         {
             double native = durationSeconds > 0 ? dataColumns / durationSeconds : 0;
             return Math.Max(fitPxPerSec, native);
+        }
+
+        /// <summary>
+        /// Widest timeline deep zoom will lay out, in DIP. The timeline is one real WPF
+        /// element; past a few million DIP the renderer's single-precision coordinates
+        /// start to wobble, so long files stop short of the configured limit.
+        /// </summary>
+        public const double MaxDeepTimelineWidth = 4_000_000;
+
+        /// <summary>Pixels per sample at the <see cref="DeepZoomLimit.Samples"/> limit.</summary>
+        public const double PxPerSampleAtLimit = 8;
+
+        public static double LimitPxPerSec(DeepZoomLimit limit, int sampleRate)
+        {
+            switch (limit)
+            {
+                case DeepZoomLimit.Millisecond: return 1000;
+                case DeepZoomLimit.TenthMillisecond: return 10000;
+                default: return PxPerSampleAtLimit * Math.Max(1, sampleRate);
+            }
+        }
+
+        /// <summary>The deep-zoom ceiling: the configured limit, capped by the timeline width, never below fit.</summary>
+        public static double DeepMaxPxPerSec(double limitPxPerSec, double durationSeconds, double fitPxPerSec)
+        {
+            double widthCap = durationSeconds > 0 ? MaxDeepTimelineWidth / durationSeconds : limitPxPerSec;
+            return Math.Max(fitPxPerSec, Math.Min(limitPxPerSec, widthCap));
         }
 
         public static double Clamp(double pxPerSec, double fit, double max)

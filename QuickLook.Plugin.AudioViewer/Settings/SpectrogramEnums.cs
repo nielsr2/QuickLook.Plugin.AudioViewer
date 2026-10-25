@@ -157,4 +157,42 @@ namespace QuickLook.Plugin.AudioViewer.Settings
         /// <summary>Invert only in light mode, so light-based maps suit a light background.</summary>
         AutoLight
     }
+    /// <summary>How the time axis zooms.</summary>
+    /// <remarks>
+    /// Members are appended, never reordered: the settings combo casts its SelectedIndex
+    /// straight to this enum, so the XAML item order must stay in lockstep.
+    /// </remarks>
+    public enum TimeZoomMode
+    {
+        /// <summary>The pre-zoom behaviour: a fixed ~80 px/s timeline that only pans.</summary>
+        Fixed,
+        /// <summary>Fit ↔ the detail computed on load; layout only, nothing re-rendered.</summary>
+        Overview,
+        /// <summary>Overview, plus zoom past it: the visible range is re-rendered (default).</summary>
+        Deep
+    }
+
+    /// <summary>How far deep zoom may go.</summary>
+    /// <remarks>Appended, never reordered (the combo casts SelectedIndex).</remarks>
+    public enum DeepZoomLimit
+    {
+        /// <summary>1 ms per pixel (1000 px/s).</summary>
+        Millisecond,
+        /// <summary>0.1 ms per pixel (10,000 px/s).</summary>
+        TenthMillisecond,
+        /// <summary>Individual samples, each several pixels wide (default).</summary>
+        Samples
+    }
+
+    /// <summary>STFT overlap for the deep-zoom spectrogram tile, which sets its smallest hop.</summary>
+    /// <remarks>Appended, never reordered (the combo casts SelectedIndex).</remarks>
+    public enum DeepZoomOverlap
+    {
+        /// <summary>75 %: hop = fftSize / 4, the same floor as the overview.</summary>
+        Percent75,
+        /// <summary>87.5 %: hop = fftSize / 8 (default).</summary>
+        Percent87,
+        /// <summary>93.75 %: hop = fftSize / 16.</summary>
+        Percent94
+    }
 }

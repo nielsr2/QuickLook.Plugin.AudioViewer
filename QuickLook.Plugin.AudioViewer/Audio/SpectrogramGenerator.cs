@@ -27,6 +27,12 @@ namespace QuickLook.Plugin.AudioViewer.Audio
         public double DbFloor { get; set; } = -90;
         /// <summary>Top of the axis in Hz; &lt;= 0 means full (Nyquist).</summary>
         public double MaxFrequencyHz { get; set; } = 0;
+        /// <summary>
+        /// Fixed top of the colour scale, in the amplitude domain (dB, or raw magnitude in
+        /// linear mode); null means the render's own peak. A deep-zoom tile passes the
+        /// overview's ceiling so its colours, and the colorbar, match the overview.
+        /// </summary>
+        public double? Ceiling { get; set; }
     }
 
     /// <summary>The amplitude-domain range a render normalized against, for the colorbar legend.</summary>
@@ -236,6 +242,7 @@ namespace QuickLook.Plugin.AudioViewer.Audio
                 }
             }
             if (double.IsNegativeInfinity(maxVal)) maxVal = db ? 0.0 : 1.0;
+            if (o.Ceiling.HasValue) maxVal = o.Ceiling.Value;
 
             // Normalization: dB uses an absolute floor + adaptive ceiling (silence stays
             // dark, matching the original look); linear is peak-relative with a silence guard.
