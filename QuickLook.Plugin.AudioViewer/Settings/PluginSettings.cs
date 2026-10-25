@@ -180,6 +180,40 @@ namespace QuickLook.Plugin.AudioViewer.Settings
             set => SettingHelper.Set("FitOnOpen", value, Domain);
         }
 
+        /// <summary>
+        /// Fixed scale (the pre-zoom behaviour), zoom within the detail loaded up front, or
+        /// deep zoom that re-renders the visible range (default).
+        /// </summary>
+        public static TimeZoomMode TimeZoom
+        {
+            get => ParseEnum("TimeZoom", TimeZoomMode.Deep);
+            set => SettingHelper.Set("TimeZoom", value.ToString(), Domain);
+        }
+
+        /// <summary>How far deep zoom may go; long files also stop at the timeline width cap.</summary>
+        public static DeepZoomLimit DeepZoomLimit
+        {
+            get => ParseEnum("DeepZoomLimit", DeepZoomLimit.Samples);
+            set => SettingHelper.Set("DeepZoomLimit", value.ToString(), Domain);
+        }
+
+        /// <summary>
+        /// Re-run the STFT over the visible range when deep-zoomed. Off keeps the cheaper
+        /// waveform detail only, with the overview spectrogram stretched.
+        /// </summary>
+        public static bool DeepZoomSpectrogram
+        {
+            get => SettingHelper.Get("DeepZoomSpectrogram", true, Domain);
+            set => SettingHelper.Set("DeepZoomSpectrogram", value, Domain);
+        }
+
+        /// <summary>STFT overlap of the deep-zoom spectrogram tile, which sets its smallest hop.</summary>
+        public static DeepZoomOverlap DeepZoomOverlap
+        {
+            get => ParseEnum("DeepZoomOverlap", DeepZoomOverlap.Percent87);
+            set => SettingHelper.Set("DeepZoomOverlap", value.ToString(), Domain);
+        }
+
         /// <summary>Mark waveform columns that the lane edge cut off.</summary>
         public static bool WaveformShowClipping
         {

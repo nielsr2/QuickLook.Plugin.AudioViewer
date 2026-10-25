@@ -375,12 +375,45 @@
                       Checked="GainSliderCheck_Changed" Unchecked="GainSliderCheck_Changed"
                       ToolTip="Add a vertical-zoom slider next to the time readout"/>
 
+            <!-- ===== TIMELINE: time zoom and the time axis ===== -->
+            <Border Style="{StaticResource SettingsSeparator}"/>
+            <TextBlock Text="TIMELINE" Style="{StaticResource SettingsSectionHeader}"/>
+
+            <!-- Order is load-bearing: the handler casts SelectedIndex to TimeZoomMode. -->
+            <TextBlock Text="Time zoom" Style="{StaticResource SettingsFieldLabel}"/>
+            <ComboBox x:Name="TimeZoomCombo" SelectionChanged="TimeZoomCombo_Changed">
+              <ComboBoxItem Content="Fixed scale (no zoom)"/>
+              <ComboBoxItem Content="Zoom within loaded detail"/>
+              <ComboBoxItem Content="Deep zoom (re-render)"/>
+            </ComboBox>
+            <TextBlock x:Name="TimeZoomHint" Style="{StaticResource SettingsFieldLabel}"
+                       TextWrapping="Wrap" Margin="0,2,0,4"/>
+
             <CheckBox x:Name="FitOnOpenCheck" Content="Open fitted to the whole track"
-                      Foreground="{DynamicResource PrimaryText}"
+                      Foreground="{DynamicResource PrimaryText}" Margin="0,0,0,8"
                       Checked="FitOnOpenCheck_Changed" Unchecked="FitOnOpenCheck_Changed"
                       ToolTip="Otherwise open at the detailed 80 px/s scale"/>
-            <TextBlock Text="Ctrl + wheel zooms the time axis; Ctrl+0 or double-click the time axis fits."
-                       Style="{StaticResource SettingsFieldLabel}" TextWrapping="Wrap" Margin="0,2,0,8"/>
+
+            <!-- Deep zoom only. Both combos cast SelectedIndex to their enum: order is load-bearing. -->
+            <StackPanel x:Name="DeepZoomPanel">
+              <TextBlock Text="Deepest zoom" Style="{StaticResource SettingsFieldLabel}"/>
+              <ComboBox x:Name="DeepZoomLimitCombo" Margin="0,0,0,6" SelectionChanged="DeepZoomLimitCombo_Changed">
+                <ComboBoxItem Content="1 ms per pixel"/>
+                <ComboBoxItem Content="0.1 ms per pixel"/>
+                <ComboBoxItem Content="Single samples"/>
+              </ComboBox>
+              <CheckBox x:Name="DeepZoomSpectrogramCheck" Content="Re-render the spectrogram too"
+                        Foreground="{DynamicResource PrimaryText}" Margin="0,0,0,6"
+                        Checked="DeepZoomSpectrogramCheck_Changed" Unchecked="DeepZoomSpectrogramCheck_Changed"
+                        ToolTip="Off: only the waveform gains detail, and the spectrogram is stretched"/>
+              <TextBlock Text="Spectrogram overlap when zoomed" Style="{StaticResource SettingsFieldLabel}"/>
+              <ComboBox x:Name="DeepZoomOverlapCombo" Margin="0,0,0,8" SelectionChanged="DeepZoomOverlapCombo_Changed"
+                        ToolTip="More overlap gives a smoother image when zoomed far in, at more computation">
+                <ComboBoxItem Content="75 % (fastest)"/>
+                <ComboBoxItem Content="87.5 %"/>
+                <ComboBoxItem Content="93.75 % (smoothest)"/>
+              </ComboBox>
+            </StackPanel>
 
             <!-- Order is load-bearing: the handler casts SelectedIndex to TimeAxisDensity. -->
             <TextBlock Text="Time axis marks" Style="{StaticResource SettingsFieldLabel}"/>
@@ -492,6 +525,12 @@
             <Image x:Name="SpectrogramImage" Grid.Row="1" Stretch="Fill" Visibility="Collapsed"
                    RenderOptions.BitmapScalingMode="HighQuality"
                    MouseMove="SpectrogramImage_MouseMove" MouseLeave="SpectrogramImage_MouseLeave"/>
+            <!-- Deep-zoom tile: the visible range re-computed at screen resolution, laid over
+                 the stretched overview at its own time span (Margin/Width set in code). Not
+                 hit-testable, so the hover readout keeps coming from the image beneath. -->
+            <Image x:Name="SpectrogramDetail" Grid.Row="1" Stretch="Fill" HorizontalAlignment="Left"
+                   Visibility="{Binding Visibility, ElementName=SpectrogramImage}"
+                   RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False"/>
             <!-- Note overlay: same cell as the spectrogram image so it scrolls with it and shares
                  its coordinate space. Hit-testing is gated by draw mode in code (view mode = off,
                  so the hover readout above still works). Kept above the image, below the playhead. -->

@@ -39,6 +39,21 @@ namespace QuickLook.Plugin.AudioViewer.Controls
         private double _requestedGain = double.NaN; // last-requested key (vertical gain)
         private int _bitmapGeneration;             // staleness guard for async completions
 
+        // Deep-zoom detail tile: the visible range re-read at screen resolution, drawn over
+        // the stretched overview at its own time span (fractions of the duration, so it
+        // stays put through a zoom). Same rebuild-key scheme as the overview, minus the
+        // column count — a tile is already at screen resolution. The bitmap carries the
+        // span it was built for, so a stale tile keeps drawing in the right place until
+        // its replacement lands.
+        private WaveformData _detail;
+        private double _detailStart, _detailEnd;
+        private ImageSource _detailBitmap;
+        private double _detailBitmapStart, _detailBitmapEnd;
+        private WaveformData _requestedDetail;
+        private int _requestedDetailLanePx = -1;
+        private double _requestedDetailGain = double.NaN;
+        private int _detailGeneration;
+
         private double _gain = 1.0;
         private bool _showClipping;
 
@@ -160,6 +175,30 @@ namespace QuickLook.Plugin.AudioViewer.Controls
         public Color ClipColor { get; set; } = Color.FromRgb(0xFF, 0xB3, 0x00);
 
         /// <summary>
+        /// Show a deep-zoom tile over [startFraction, endFraction] of the duration. The
+        /// tile must already be in the current stereo display mode.
+        /// </summary>
+        public void SetDetail(WaveformData tile, double startFraction, double endFraction)
+        {
+            _detail = tile;
+            _detailStart = startFraction;
+            _detailEnd = endFraction;
+            InvalidateVisual();
+        }
+
+        /// <summary>Drop the deep-zoom tile, back to the overview alone.</summary>
+        public void ClearDetail()
+        {
+            // The host calls this on every scroll outside deep zoom; don't redraw for nothing.
+            if (_detail == null && _detailBitmap == null) return;
+            _detail = null;
+            _detailBitmap = null;
+            _requestedDetail = null;
+            _detailGeneration++;
+            InvalidateVisual();
+        }
+
+        /// <summary>
         /// Drop the cached bitmap and both rebuild keys, and bump the generation so an
         /// in-flight rebuild for the previous key is discarded when it lands.
         /// </summary>
@@ -171,6 +210,10 @@ namespace QuickLook.Plugin.AudioViewer.Controls
             _requestedCols = -1;
             _requestedGain = double.NaN;
             _bitmapGeneration++;
+            // The tile bakes in the same colours and gain.
+            _detailBitmap = null;
+            _requestedDetail = null;
+            _detailGeneration++;
             InvalidateVisual();
         }
 
@@ -275,6 +318,8 @@ namespace QuickLook.Plugin.AudioViewer.Controls
             else
                 dc.DrawRectangle(BackgroundBrush, null, new Rect(0, 0, w, h));
 
+            RenderDetail(dc, w, h, lanePixelHeight);
+
             // Lane separators drawn as crisp vectors on top (kept OUT of the bitmap so they
             // stay 1px regardless of the horizontal stretch), between adjacent lanes only.
             if (channels > 1)
@@ -288,6 +333,47 @@ namespace QuickLook.Plugin.AudioViewer.Controls
 
             double px2 = _playheadFraction * w;
             dc.DrawLine(_playheadPen, new Point(px2, 0), new Point(px2, h));
+        }
+
+        private void RenderDetail(DrawingContext dc, double w, double h, int lanePixelHeight)
+        {
+            var tile = _detail;
+            if (tile != null && tile.Columns > 0 && tile.ChannelCount == _waveform.ChannelCount
+                && (!ReferenceEquals(_requestedDetail, tile)
+                    || _requestedDetailLanePx != lanePixelHeight
+                    || _requestedDetailGain != _gain))
+            {
+                _requestedDetail = tile;
+                _requestedDetailLanePx = lanePixelHeight;
+                _requestedDetailGain = _gain;
+
+                int gen = ++_detailGeneration;
+                double start = _detailStart, end = _detailEnd;
+                int lph = lanePixelHeight;
+                int waveArgb = ToArgb(WaveBrush);
+                int bgArgb = ToArgb(BackgroundBrush);
+                double gain = _gain;
+                int? clipArgb = _showClipping ? ToArgb(FrozenBrush(ClipColor)) : (int?)null;
+
+                Task.Run(() =>
+                {
+                    var px = WaveformRasterizer.RenderPixels(tile, lph, waveArgb, bgArgb, gain, clipArgb);
+                    var bmp = WaveformRasterizer.ToBitmap(px, tile.Columns, tile.ChannelCount * lph);
+                    bmp.Freeze();
+                    Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (gen != _detailGeneration) return;
+                        _detailBitmap = bmp;
+                        _detailBitmapStart = start;
+                        _detailBitmapEnd = end;
+                        InvalidateVisual();
+                    }));
+                });
+            }
+
+            if (_detailBitmap == null) return;
+            double x0 = _detailBitmapStart * w, x1 = _detailBitmapEnd * w;
+            if (x1 > x0) dc.DrawImage(_detailBitmap, new Rect(x0, 0, x1 - x0, h));
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)

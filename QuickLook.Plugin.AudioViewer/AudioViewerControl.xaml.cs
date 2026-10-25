@@ -129,6 +129,41 @@ namespace QuickLook.Plugin.AudioViewer
         private double _pxPerSec = TimelinePxPerSec;
         private bool _zoomFit = true;
 
+        // Source format, read in Phase 1: deep zoom needs it to plan tiles and its ceiling.
+        private int _sampleRate;
+        private long _totalFrames;
+        private int _sourceChannels;
+
+        // Deep zoom. Once the view passes the density the overview was computed at, the
+        // visible range (plus half a viewport each side) is re-read and drawn over the
+        // stretched overview. One reader serves every tile for the preview's lifetime —
+        // Mp3FileReader scans the whole file on open, so a reader per tile would be slow —
+        // and is only ever touched under _tileReaderLock.
+        private const int DetailDelayMs = 150;
+        private DispatcherTimer _detailTimer;
+        private CancellationTokenSource _detailCts;
+        private int _detailGeneration;
+        private WaveStream _tileReader;
+        private readonly object _tileReaderLock = new object();
+
+        // The range and zoom each tile was requested for, so a request the current tiles
+        // already satisfy is skipped.
+        private TileSpan _waveTile, _specTile;
+
+        // Spectrogram tile frames, kept for the hover readout and for re-colouring when a
+        // display setting changes, and the time span their columns actually cover (frame
+        // centres ± hop/2).
+        private float[][] _specTileFrames;
+        private double _specTileStart, _specTileEnd;
+
+        private struct TileSpan
+        {
+            public double PxPerSec, Start, End;
+            public bool Covers(double pxPerSec, double t0, double t1) =>
+                PxPerSec > 0 && Math.Abs(PxPerSec - pxPerSec) <= pxPerSec * 0.01
+                && Start <= t0 + 1e-9 && End >= t1 - 1e-9;
+        }
+
         private static int TimelineColumns(double seconds) => BoundedColumns(seconds * TimelinePxPerSec);
 
         internal static int WaveformColumns(double seconds) => BoundedColumns(seconds * WaveformPxPerSec);
@@ -314,6 +349,11 @@ namespace QuickLook.Plugin.AudioViewer
             StereoModeCombo.SelectedIndex = (int)PluginSettings.StereoMode;
             AutoFitCheck.IsChecked = PluginSettings.WaveformAutoFit;
             FitOnOpenCheck.IsChecked = PluginSettings.FitOnOpen;
+            TimeZoomCombo.SelectedIndex = (int)PluginSettings.TimeZoom;
+            DeepZoomLimitCombo.SelectedIndex = (int)PluginSettings.DeepZoomLimit;
+            DeepZoomSpectrogramCheck.IsChecked = PluginSettings.DeepZoomSpectrogram;
+            DeepZoomOverlapCombo.SelectedIndex = (int)PluginSettings.DeepZoomOverlap;
+            UpdateTimeZoomControls();
             ClipMarkCheck.IsChecked = PluginSettings.WaveformShowClipping;
             GainSliderCheck.IsChecked = PluginSettings.ShowGainSlider;
             TimeDensityCombo.SelectedIndex = (int)PluginSettings.TimeAxisDensity;
@@ -477,6 +517,9 @@ namespace QuickLook.Plugin.AudioViewer
                 // and even of playback — a device that rejects the channel layout still shows the
                 // info and the waveform. Timeline width comes from the stream here (the player may
                 // fail to init, and it must be read before the ctor takes ownership of the stream).
+                _sampleRate = playbackStream.WaveFormat.SampleRate;
+                _sourceChannels = playbackStream.WaveFormat.Channels;
+                _totalFrames = playbackStream.BlockAlign > 0 ? playbackStream.Length / playbackStream.BlockAlign : 0;
                 SetTimelineWidth(playbackStream.TotalTime.TotalSeconds);
                 FileInfoText.Text = ComposeInfoText(tags, infoText);
                 SetAlbumArt(tags?.CoverArt);
@@ -810,7 +853,7 @@ namespace QuickLook.Plugin.AudioViewer
                 // meaning depending on where the pointer happens to be.
                 case Key.D0:
                 case Key.NumPad0:
-                    if (Keyboard.Modifiers == ModifierKeys.Control) ZoomToFit();
+                    if (Keyboard.Modifiers == ModifierKeys.Control && ZoomEnabled) ZoomToFit();
                     else SetWaveformGain(1.0, fromAutoFit: false);
                     e.Handled = true;
                     break;
@@ -1036,8 +1079,62 @@ namespace QuickLook.Plugin.AudioViewer
             if (_initializingSettings) return;
             PluginSettings.FitOnOpen = FitOnOpenCheck.IsChecked == true;
             // Apply immediately, like the auto-fit toggle above.
-            if (PluginSettings.FitOnOpen) ZoomToFit();
-            else ApplyZoom(TimelinePxPerSec, 0);
+            ApplyInitialZoom();
+        }
+
+        private void TimeZoomCombo_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_initializingSettings || TimeZoomCombo.SelectedIndex < 0) return;
+            PluginSettings.TimeZoom = (TimeZoomMode)TimeZoomCombo.SelectedIndex;
+            UpdateTimeZoomControls();
+            ClearDetailTiles();
+            ApplyInitialZoom();
+        }
+
+        private void DeepZoomLimitCombo_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_initializingSettings || DeepZoomLimitCombo.SelectedIndex < 0) return;
+            PluginSettings.DeepZoomLimit = (DeepZoomLimit)DeepZoomLimitCombo.SelectedIndex;
+            if (!_zoomFit) ApplyZoom(_pxPerSec, 0);   // re-clamp to the new ceiling
+        }
+
+        private void DeepZoomSpectrogramCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_initializingSettings) return;
+            PluginSettings.DeepZoomSpectrogram = DeepZoomSpectrogramCheck.IsChecked == true;
+            ClearSpectrogramDetail();
+            ScheduleDetail();
+        }
+
+        private void DeepZoomOverlapCombo_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_initializingSettings || DeepZoomOverlapCombo.SelectedIndex < 0) return;
+            PluginSettings.DeepZoomOverlap = (DeepZoomOverlap)DeepZoomOverlapCombo.SelectedIndex;
+            ClearSpectrogramDetail();
+            ScheduleDetail();
+        }
+
+        /// <summary>Show the controls, hint and ruler tooltip that belong to the selected zoom mode.</summary>
+        private void UpdateTimeZoomControls()
+        {
+            var mode = PluginSettings.TimeZoom;
+            FitOnOpenCheck.IsEnabled = mode != TimeZoomMode.Fixed;
+            DeepZoomPanel.Visibility = mode == TimeZoomMode.Deep ? Visibility.Visible : Visibility.Collapsed;
+            TimeAxis.ToolTip = mode == TimeZoomMode.Fixed ? null : "Ctrl + wheel to zoom · double-click to fit";
+            switch (mode)
+            {
+                case TimeZoomMode.Fixed:
+                    TimeZoomHint.Text = "The timeline keeps a fixed ~80 px/s scale and only pans, as before zoom existed.";
+                    break;
+                case TimeZoomMode.Overview:
+                    TimeZoomHint.Text = "Ctrl + wheel zooms between the whole track and the detail computed on load. " +
+                                        "Ctrl+0 or double-click the time axis fits.";
+                    break;
+                default:
+                    TimeZoomHint.Text = "Ctrl + wheel zooms past the loaded detail; the visible part is re-read and " +
+                                        "redrawn. Ctrl+0 or double-click the time axis fits.";
+                    break;
+            }
         }
 
         private void ClipMarkCheck_Changed(object sender, RoutedEventArgs e)
@@ -1073,6 +1170,10 @@ namespace QuickLook.Plugin.AudioViewer
             if (_initializingSettings || StereoModeCombo.SelectedIndex < 0) return;
             PluginSettings.StereoMode = (StereoWaveformMode)StereoModeCombo.SelectedIndex;
             RefreshWaveformForMode(); // instant re-collapse of the stored scan; no re-read
+            // A deep-zoom tile was collapsed in the old mode; re-read it in the new one.
+            Waveform.ClearDetail();
+            _waveTile = default;
+            ScheduleDetail();
         }
 
         /// <summary>Feeds WaveformView the current scan run through the stereo display-mode
@@ -1204,7 +1305,8 @@ namespace QuickLook.Plugin.AudioViewer
             // stack, so it must come before the lane bail-out below. The anchor is taken
             // relative to ViewScroll, not sender: the info overlays forward their wheel
             // events here too.
-            if (Keyboard.Modifiers == ModifierKeys.Control)
+            // In Fixed mode Ctrl+wheel falls through and pans, as it did before zoom existed.
+            if (Keyboard.Modifiers == ModifierKeys.Control && ZoomEnabled)
             {
                 if (_durationSeconds > 0)
                     ApplyZoom(TimelineZoom.Step(_pxPerSec, e.Delta), Mouse.GetPosition(ViewScroll).X);
@@ -1328,6 +1430,7 @@ namespace QuickLook.Plugin.AudioViewer
 
             if (needCompute)
             {
+                ClearSpectrogramDetail();   // computed from the old FFT size / channel
                 var token = _cts.Token;
                 StatusText.Text = "Generating spectrogram…";
                 StatusText.Visibility = Visibility.Visible;
@@ -1420,20 +1523,7 @@ namespace QuickLook.Plugin.AudioViewer
             }
 
             int gen = ++_renderGeneration;
-            var opts = new SpectrogramRenderOptions
-            {
-                SampleRate = _spectrogramSampleRate,
-                FftSize = _spectrogramFftSize,
-                PixelWidth = Math.Max(1, Math.Min(MaxTimelineColumns, frames.Length)),
-                PixelHeight = 512,
-                FrequencyScale = PluginSettings.FreqScale,
-                AmplitudeScale = PluginSettings.AmpScale,
-                Colormap = PluginSettings.Colormap,
-                ReverseColormap = ThemePalette.ResolveReverse(PluginSettings.ReverseMode, _isDark),
-                Gamma = PluginSettings.Gamma,
-                DbFloor = PluginSettings.DbFloor,
-                MaxFrequencyHz = PluginSettings.MaxFrequencyHz
-            };
+            var opts = SpectrogramOptions(Math.Max(1, Math.Min(MaxTimelineColumns, frames.Length)), null);
 
             try
             {
@@ -1453,6 +1543,10 @@ namespace QuickLook.Plugin.AudioViewer
                 StatusText.Visibility = Visibility.Collapsed; // whole file is rendered; no truncation note
                 UpdateSpectrogramPlayheadVisibility();
                 RefreshAxes();
+                // A display setting changed, or the overview just arrived: the tile follows
+                // the new colours and ceiling, and may now be needed at all.
+                RecolorSpectrogramDetail();
+                ScheduleDetail();
             }
             catch (Exception ex)
             {
@@ -1464,14 +1558,67 @@ namespace QuickLook.Plugin.AudioViewer
             }
         }
 
-        /// <summary>Take the file duration and apply the initial zoom (fit, or the detailed scale).</summary>
+        /// <summary>The current display settings as render options, optionally against a fixed ceiling.</summary>
+        private SpectrogramRenderOptions SpectrogramOptions(int pixelWidth, double? ceiling) => new SpectrogramRenderOptions
+        {
+            SampleRate = _spectrogramSampleRate,
+            FftSize = _spectrogramFftSize,
+            PixelWidth = pixelWidth,
+            PixelHeight = 512,
+            FrequencyScale = PluginSettings.FreqScale,
+            AmplitudeScale = PluginSettings.AmpScale,
+            Colormap = PluginSettings.Colormap,
+            ReverseColormap = ThemePalette.ResolveReverse(PluginSettings.ReverseMode, _isDark),
+            Gamma = PluginSettings.Gamma,
+            DbFloor = PluginSettings.DbFloor,
+            MaxFrequencyHz = PluginSettings.MaxFrequencyHz,
+            Ceiling = ceiling
+        };
+
+        /// <summary>Take the file duration and apply the initial zoom.</summary>
         private void SetTimelineWidth(double seconds)
         {
             _durationSeconds = seconds;
             TimeAxis.Configure(seconds, PluginSettings.TimeAxisMinPxPerLabel);
-            if (PluginSettings.FitOnOpen) ZoomToFit();
-            else ApplyZoom(TimelinePxPerSec, 0);
+            ApplyInitialZoom();
             TimeAxis.Visibility = Visibility.Visible;
+        }
+
+        private static bool ZoomEnabled => PluginSettings.TimeZoom != TimeZoomMode.Fixed;
+
+        /// <summary>The opening zoom for the current mode: fixed scale, fit, or the detailed scale.</summary>
+        private void ApplyInitialZoom()
+        {
+            if (!ZoomEnabled) ApplyFixedWidth();
+            else if (PluginSettings.FitOnOpen) ZoomToFit();
+            else ApplyZoom(TimelinePxPerSec, 0);
+        }
+
+        /// <summary>
+        /// The pre-zoom layout: TimelineColumns(d) wide, short files stretched to the pane by
+        /// the MinWidth binding, and no zoom at all.
+        /// </summary>
+        private void ApplyFixedWidth()
+        {
+            double d = _durationSeconds;
+            if (d <= 0) return;
+            double width = TimelineColumns(d);
+            _zoomFit = false;
+            _pxPerSec = width / d;
+            if (Timeline.Width == width) return;   // a resize: the layout already stands
+            Timeline.Width = width;
+            ViewScroll.UpdateLayout();
+            ViewScroll.ScrollToHorizontalOffset(0);
+            TimeAxis.SetGeometry(Math.Max(width, ViewScroll.ViewportWidth), 0);
+        }
+
+        /// <summary>The deepest zoom the current mode allows.</summary>
+        private double MaxZoom(double d, double fit)
+        {
+            if (PluginSettings.TimeZoom != TimeZoomMode.Deep)
+                return TimelineZoom.MaxPxPerSec(WaveformColumns(d), d, fit);
+            double limit = TimelineZoom.LimitPxPerSec(PluginSettings.DeepZoomLimit, _sampleRate);
+            return TimelineZoom.DeepMaxPxPerSec(limit, d, fit);
         }
 
         /// <summary>
@@ -1487,6 +1634,7 @@ namespace QuickLook.Plugin.AudioViewer
         {
             double d = _durationSeconds;
             if (d <= 0) return;
+            if (!ZoomEnabled) { ApplyFixedWidth(); return; }
             double vw = ViewScroll.ViewportWidth;
             if (vw <= 0)
             {
@@ -1496,7 +1644,7 @@ namespace QuickLook.Plugin.AudioViewer
             }
 
             double fit = TimelineZoom.FitPxPerSec(vw, d);
-            double max = TimelineZoom.MaxPxPerSec(WaveformColumns(d), d, fit);
+            double max = MaxZoom(d, fit);
             double newPx = TimelineZoom.Clamp(pxPerSec, fit, max);
             _zoomFit = newPx <= fit;
 
@@ -1525,15 +1673,17 @@ namespace QuickLook.Plugin.AudioViewer
         }
 
         // The spectrogram playhead's Margin is only written on Tick, so a zoom while paused
-        // would leave it at its old x.
+        // would leave it at its old x. The spectrogram tile is placed in timeline pixels too.
         private void Timeline_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (e.WidthChanged) UpdateSpectrogramPlayhead(SeekSlider.Value);
+            if (!e.WidthChanged) return;
+            UpdateSpectrogramPlayhead(SeekSlider.Value);
+            PositionSpectrogramDetail();
         }
 
         private void TimeAxis_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (e.ClickCount != 2) return;
+            if (e.ClickCount != 2 || !ZoomEnabled) return;
             ZoomToFit();
             e.Handled = true;
         }
@@ -1553,6 +1703,229 @@ namespace QuickLook.Plugin.AudioViewer
             HScroll.ViewportSize = ViewScroll.ViewportWidth;
             HScroll.Value = ViewScroll.HorizontalOffset;
             HScroll.Visibility = scrollable > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // Covers zoom (extent), pan (offset) and resize (viewport) alike.
+            ScheduleDetail();
+        }
+
+        // ---------------------------------------------------------------- deep zoom
+
+        /// <summary>
+        /// (Re)start the settle timer for a detail request. Outside Deep mode, drop any tiles.
+        /// </summary>
+        private void ScheduleDetail()
+        {
+            if (_unloaded) return;
+            if (PluginSettings.TimeZoom != TimeZoomMode.Deep) { ClearDetailTiles(); return; }
+            if (_detailTimer == null)
+            {
+                _detailTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DetailDelayMs) };
+                _detailTimer.Tick += (s, a) => { _detailTimer.Stop(); RequestDetail(); };
+            }
+            _detailTimer.Stop();
+            _detailTimer.Start();
+        }
+
+        private void ClearDetailTiles()
+        {
+            _detailTimer?.Stop();
+            _detailCts?.Cancel();
+            _detailGeneration++;
+            Waveform.ClearDetail();
+            _waveTile = default;
+            ClearSpectrogramDetail();
+        }
+
+        private void ClearSpectrogramDetail()
+        {
+            SpectrogramDetail.Source = null;
+            _specTileFrames = null;
+            _specTile = default;
+        }
+
+        /// <summary>
+        /// Work out which tiles the current view needs and compute them off-thread. A tile
+        /// is only needed past the density its overview was computed at; below that the
+        /// overview is already exact, so the tile is dropped.
+        /// </summary>
+        private void RequestDetail()
+        {
+            double d = _durationSeconds;
+            if (_unloaded || PluginSettings.TimeZoom != TimeZoomMode.Deep || d <= 0
+                || _sampleRate <= 0 || _totalFrames <= 0) return;
+            double vw = ViewScroll.ViewportWidth, tw = Timeline.ActualWidth;
+            if (vw <= 0 || tw <= 0) return;
+
+            double px = tw / d;
+            double v0 = ViewScroll.HorizontalOffset / px;
+            double v1 = Math.Min(d, (ViewScroll.HorizontalOffset + vw) / px);
+            double margin = (v1 - v0) / 2;
+            double t0 = Math.Max(0, v0 - margin), t1 = Math.Min(d, v1 + margin);
+            int cols = Math.Max(1, (int)Math.Ceiling(
+                (t1 - t0) * px * System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX));
+
+            var overview = _waveformData;
+            bool needWave = overview != null && DetailTiles.NeedsDetail(px, overview.Columns / d);
+            var specFrames = _spectrogramFrames;
+            bool needSpec = PluginSettings.DeepZoomSpectrogram && _spectrogramBuilt
+                && specFrames != null && specFrames.Length > 0
+                && SpectrogramImage.Visibility == Visibility.Visible
+                && DetailTiles.NeedsDetail(px, specFrames.Length / d);
+
+            if (!needWave) { Waveform.ClearDetail(); _waveTile = default; }
+            if (!needSpec) ClearSpectrogramDetail();
+            if (needWave && _waveTile.Covers(px, v0, v1)) needWave = false;
+            if (needSpec && _specTile.Covers(px, v0, v1)) needSpec = false;
+            if (!needWave && !needSpec) return;
+
+            _detailCts?.Cancel();
+            _detailCts?.Dispose();
+            _detailCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            var token = _detailCts.Token;
+            int gen = ++_detailGeneration;
+
+            // Everything the worker needs, captured on the UI thread.
+            int sr = _sampleRate;
+            long total = _totalFrames;
+            var stereoMode = PluginSettings.StereoMode;
+            int fft = _spectrogramFftSize;
+            int hopFloor = DetailTiles.HopFloor(fft, PluginSettings.DeepZoomOverlap);
+            var selection = _spectrogramChannelSelection;
+            bool mix = _sourceChannels > 2;
+            var span = new TileSpan { PxPerSec = px, Start = t0, End = t1 };
+
+            Task.Run(() => ComputeDetail(needWave, needSpec, t0, t1, cols, sr, total, stereoMode,
+                    fft, hopFloor, selection, mix, token), token)
+                .ContinueWith(t =>
+                {
+                    // Detail is an enhancement: on failure or cancellation the overview simply
+                    // stays stretched underneath. Observing the exception keeps it from
+                    // surfacing as an unobserved task exception.
+                    if (t.IsFaulted) { _ = t.Exception; return; }
+                    if (_unloaded || gen != _detailGeneration || t.IsCanceled) return;
+                    var r = t.Result;
+                    if (r.WaveTile != null)
+                    {
+                        Waveform.SetDetail(r.WaveTile, r.WavePlan.StartSeconds / d, r.WavePlan.EndSeconds / d);
+                        _waveTile = span;
+                    }
+                    if (r.SpecFrames != null && r.SpecFrames.Length > 0)
+                    {
+                        _specTileFrames = r.SpecFrames;
+                        _specTileStart = r.SpecPlan.StartSeconds;
+                        _specTileEnd = r.SpecPlan.StartSeconds
+                            + (r.SpecPlan.EndSeconds - r.SpecPlan.StartSeconds) * r.SpecFrames.Length / r.SpecPlan.Frames;
+                        _specTile = span;
+                        RecolorSpectrogramDetail();
+                    }
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        private sealed class DetailResult
+        {
+            public WaveformData WaveTile;
+            public WaveformTilePlan WavePlan;
+            public float[][] SpecFrames;
+            public SpectrogramTilePlan SpecPlan;
+        }
+
+        /// <summary>Read and compute the requested tiles. Runs on a worker thread.</summary>
+        private DetailResult ComputeDetail(bool needWave, bool needSpec, double t0, double t1, int cols,
+            int sr, long total, StereoWaveformMode stereoMode, int fft, int hopFloor,
+            ChannelSelection selection, bool mix, CancellationToken token)
+        {
+            var r = new DetailResult();
+            lock (_tileReaderLock)
+            {
+                try { ReadDetail(r, needWave, needSpec, t0, t1, cols, sr, total, stereoMode, fft, hopFloor, selection, mix, token); }
+                finally
+                {
+                    // Unload skipped the reader because we held it; release the file now.
+                    if (Volatile.Read(ref _unloaded)) DisposeTileReader();
+                }
+            }
+            return r;
+        }
+
+        // Caller holds _tileReaderLock.
+        private void DisposeTileReader()
+        {
+            _tileReader?.Dispose();
+            _tileReader = null;
+        }
+
+        // Caller holds _tileReaderLock.
+        private void ReadDetail(DetailResult r, bool needWave, bool needSpec, double t0, double t1, int cols,
+            int sr, long total, StereoWaveformMode stereoMode, int fft, int hopFloor,
+            ChannelSelection selection, bool mix, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_tileReader == null) _tileReader = AudioReaderFactory.Create(_path);
+            token.ThrowIfCancellationRequested();
+
+            if (needWave)
+            {
+                r.WavePlan = DetailTiles.PlanWaveform(t0, t1, sr, total, cols);
+                if (!r.WavePlan.IsEmpty)
+                {
+                    using (var slice = new WaveStreamSlice(_tileReader, r.WavePlan.StartFrame,
+                               (long)r.WavePlan.Columns * r.WavePlan.FramesPerColumn))
+                        r.WaveTile = StereoWaveform.Apply(
+                            WaveformData.Compute(slice, r.WavePlan.Columns, token), stereoMode);
+                }
+            }
+
+            if (needSpec)
+            {
+                r.SpecPlan = DetailTiles.PlanSpectrogram(t0, t1, sr, total, fft, hopFloor, cols);
+                if (!r.SpecPlan.IsEmpty)
+                {
+                    // Exactly the samples the planned frames need: frame f closes its
+                    // window at s0 + f·hop + fft+hop−2.
+                    long frames = (long)(r.SpecPlan.Frames - 1) * r.SpecPlan.Hop + r.SpecPlan.Hop - 1 + fft;
+                    using (var slice = new WaveStreamSlice(_tileReader, r.SpecPlan.ReadStartFrame, frames))
+                    {
+                        ISampleProvider source = slice.ToSampleProvider();
+                        if (mix) source = new ChannelMixSampleProvider(source, selection);
+                        r.SpecFrames = SpectrogramGenerator.ComputeMagnitudes(source, fft,
+                            r.SpecPlan.Hop, r.SpecPlan.Frames, out _, token);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Colour the cached tile frames with the current settings, against the overview's ceiling.</summary>
+        private async void RecolorSpectrogramDetail()
+        {
+            var frames = _specTileFrames;
+            if (frames == null || frames.Length == 0 || !_spectrogramBuilt) return;
+            var opts = SpectrogramOptions(frames.Length, _lastLevels.Ceiling);
+            try
+            {
+                System.Windows.Media.Imaging.WriteableBitmap bmp = null;
+                await Task.Run(() =>
+                {
+                    bmp = SpectrogramGenerator.Render(frames, opts);
+                    bmp.Freeze();
+                });
+                // Superseded by a newer tile, or cleared, while colouring.
+                if (_unloaded || !ReferenceEquals(frames, _specTileFrames)) return;
+                SpectrogramDetail.Source = bmp;
+                PositionSpectrogramDetail();
+            }
+            catch (Exception)
+            {
+                // async void on the UI thread: contain it. The overview stays visible underneath.
+            }
+        }
+
+        private void PositionSpectrogramDetail()
+        {
+            double d = _durationSeconds, tw = Timeline.ActualWidth;
+            if (SpectrogramDetail.Source == null || d <= 0 || tw <= 0) return;
+            double px = tw / d;
+            SpectrogramDetail.Margin = new Thickness(_specTileStart * px, 0, 0, 0);
+            SpectrogramDetail.Width = Math.Max(1, (_specTileEnd - _specTileStart) * px);
         }
 
         private void HScroll_Scroll(object sender, ScrollEventArgs e)
@@ -1718,6 +2091,14 @@ namespace QuickLook.Plugin.AudioViewer
             int fi = (int)(tx * (frames.Length - 1));
             if (fi < 0) fi = 0; else if (fi > frames.Length - 1) fi = frames.Length - 1;
             var frame = frames[fi];
+            // Over a deep-zoom tile, read the tile: it is what is drawn there.
+            var tile = _specTileFrames;
+            if (tile != null && tile.Length > 0 && SpectrogramDetail.Source != null
+                && time >= _specTileStart && time < _specTileEnd)
+            {
+                int ti = (int)((time - _specTileStart) / (_specTileEnd - _specTileStart) * tile.Length);
+                frame = tile[Math.Max(0, Math.Min(tile.Length - 1, ti))];
+            }
             double hzPerBin = (double)_spectrogramSampleRate / _spectrogramFftSize;
             int bin = (int)(freq / hzPerBin);
             if (bin < 0) bin = 0; else if (bin > frame.Length - 1) bin = frame.Length - 1;
@@ -1918,6 +2299,16 @@ namespace QuickLook.Plugin.AudioViewer
             if (_context != null) _context.PropertyChanged -= OnContextPropertyChanged;
             _cts.Cancel();      // abort in-flight decode/FFT so it doesn't run on a dead control
             _timer?.Stop();
+            _detailTimer?.Stop();
+            _detailCts?.Dispose();
+            // Never wait for a tile in flight: opening an MP3 reader scans the whole file and
+            // cannot be cancelled, and this runs on the host's UI thread. If a tile holds the
+            // reader, ComputeDetail disposes it on the way out once it sees _unloaded.
+            if (Monitor.TryEnter(_tileReaderLock))
+            {
+                try { DisposeTileReader(); }
+                finally { Monitor.Exit(_tileReaderLock); }
+            }
             _player?.Dispose(); // disposes the WASAPI output and releases the file handle
             _player = null;
             _cts.Dispose();
