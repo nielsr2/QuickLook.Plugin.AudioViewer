@@ -46,9 +46,13 @@ namespace QuickLook.Plugin.AudioViewer.Settings
             set => SettingHelper.Set("SettingsPaneWidth", value, Domain);
         }
 
+        /// <summary>
+        /// The popup's height follows its expanded sections; this is the cap the user
+        /// dragged it to, past which it scrolls. 0 = never dragged, cap at the screen.
+        /// </summary>
         public static int SettingsPaneHeight
         {
-            get => SettingHelper.Get("SettingsPaneHeight", 0, Domain); // 0 = "fit the screen"
+            get => SettingHelper.Get("SettingsPaneHeight", 0, Domain);
             set => SettingHelper.Set("SettingsPaneHeight", value, Domain);
         }
 

@@ -41,6 +41,15 @@ namespace QuickLook.Plugin.AudioViewer.Settings
             => Math.Min(DefaultHeight, MaxHeightFor(workAreaHeight));
 
         /// <summary>
+        /// How tall the pane may grow. It sizes itself to its expanded sections; past this
+        /// it scrolls. A height the user dragged to (<paramref name="savedHeight"/> &gt; 0)
+        /// is their own cap; otherwise the whole usable work area, so expanding a section
+        /// is not cut short by an arbitrary default.
+        /// </summary>
+        internal static double HeightCap(double savedHeight, double workAreaHeight)
+            => savedHeight > 0 ? ClampHeight(savedHeight, workAreaHeight) : MaxHeightFor(workAreaHeight);
+
+        /// <summary>
         /// Tallest the pane may be on this screen. Never returns less than
         /// <see cref="MinHeight"/>, so a degenerate work area still yields a usable pane.
         /// </summary>

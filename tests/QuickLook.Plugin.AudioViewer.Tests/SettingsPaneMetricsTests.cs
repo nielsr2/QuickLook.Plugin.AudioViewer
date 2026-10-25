@@ -15,6 +15,23 @@ namespace QuickLook.Plugin.AudioViewer.Tests
         private const double BigScreen = 1380;
         private const double SmallScreen = 600;
 
+        // The pane sizes to its expanded sections; the cap is how tall that may get.
+        // Never dragged: the whole usable work area, so expanded content is not cut short.
+        [Fact]
+        public void HeightCap_NeverDragged_IsTheUsableWorkArea()
+            => Assert.Equal(BigScreen - SettingsPaneMetrics.WorkAreaMargin,
+                            SettingsPaneMetrics.HeightCap(0, BigScreen));
+
+        // A dragged height is the user's own cap, still re-clamped to this screen.
+        [Fact]
+        public void HeightCap_Dragged_IsTheDraggedHeight()
+            => Assert.Equal(400, SettingsPaneMetrics.HeightCap(400, BigScreen));
+
+        [Fact]
+        public void HeightCap_DraggedOnABiggerScreen_ShrinksToThisOne()
+            => Assert.Equal(SmallScreen - SettingsPaneMetrics.WorkAreaMargin,
+                            SettingsPaneMetrics.HeightCap(1200, SmallScreen));
+
         [Fact]
         public void Width_InRange_IsUnchanged()
         {

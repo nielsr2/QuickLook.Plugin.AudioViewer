@@ -451,26 +451,32 @@ namespace QuickLook.Plugin.AudioViewer
         }
 
         /// <summary>
-        /// Restore the remembered settings-popup size, re-clamped to this screen. A height
-        /// of 0 means "never resized" and starts from the screen-aware default.
+        /// Restore the remembered settings-popup width, and let the height follow the
+        /// expanded sections up to a cap, both re-clamped to this screen. A saved height
+        /// is the cap the user dragged to; 0 means "never resized" and caps at the screen.
         /// </summary>
         private void ApplySettingsPaneSize()
         {
-            double workArea = SystemParameters.WorkArea.Height;
-            int savedHeight = PluginSettings.SettingsPaneHeight;
-
             SettingsPanel.Width = SettingsPaneMetrics.ClampWidth(PluginSettings.SettingsPaneWidth);
-            SettingsPanel.Height = savedHeight > 0
-                ? SettingsPaneMetrics.ClampHeight(savedHeight, workArea)
-                : SettingsPaneMetrics.DefaultHeightFor(workArea);
+            SettingsPanel.Height = double.NaN;   // auto: shrink and grow with the sections
+            SettingsPanel.MaxHeight = SettingsPaneMetrics.HeightCap(
+                PluginSettings.SettingsPaneHeight, SystemParameters.WorkArea.Height);
         }
+
+        // Set by a vertical grip drag, so a width-only drag does not turn the screen-sized
+        // default cap into a remembered one.
+        private bool _paneHeightDragged;
 
         private void SettingsResizeGrip_DragDelta(object sender, DragDeltaEventArgs e)
         {
             SettingsPanel.Width =
                 SettingsPaneMetrics.ClampWidth(SettingsPanel.Width + e.HorizontalChange);
-            SettingsPanel.Height =
-                SettingsPaneMetrics.ClampHeight(SettingsPanel.Height + e.VerticalChange,
+            if (e.VerticalChange == 0) return;
+            // The height is auto, so dragging sets the cap: from what is on screen now, so
+            // dragging up starts shrinking straight away even when the cap is far above it.
+            _paneHeightDragged = true;
+            SettingsPanel.MaxHeight =
+                SettingsPaneMetrics.ClampHeight(SettingsPanel.ActualHeight + e.VerticalChange,
                                                 SystemParameters.WorkArea.Height);
         }
 
@@ -479,7 +485,9 @@ namespace QuickLook.Plugin.AudioViewer
             // Persist once at the end of the drag, not per delta: SettingHelper rewrites
             // the whole XML document on every Set.
             PluginSettings.SettingsPaneWidth = (int)Math.Round(SettingsPanel.Width);
-            PluginSettings.SettingsPaneHeight = (int)Math.Round(SettingsPanel.Height);
+            if (_paneHeightDragged)
+                PluginSettings.SettingsPaneHeight = (int)Math.Round(SettingsPanel.MaxHeight);
+            _paneHeightDragged = false;
         }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
