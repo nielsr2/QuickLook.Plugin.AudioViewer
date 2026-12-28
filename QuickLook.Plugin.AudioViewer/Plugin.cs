@@ -10,7 +10,8 @@ namespace QuickLook.Plugin.AudioViewer
     {
         public static readonly string[] SupportedExtensions =
         {
-            ".wav", ".mp3", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".wma", ".aif", ".aiff"
+            ".wav", ".mp3", ".mp2", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".aac", ".wma",
+            ".aif", ".aiff", ".aifc", ".amr"
         };
 
         private AudioViewerControl _control;

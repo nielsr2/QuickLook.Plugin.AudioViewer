@@ -11,6 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- QuickLook applies this library's styles to every control, the plugin's included. -->
+    <PackageReference Include="WPF-UI.Violeta" Version="4.3.0.28" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
@@ -22,6 +24,13 @@
     <!-- Copied to the test output so tests that touch QuickLook.Common types
          (e.g. ThemePalette -> Themes/OSThemeHelper) can load it at runtime. -->
     <ProjectReference Include="..\..\QuickLook.Common\QuickLook.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Fixtures\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Makes QuickLook.Common keep settings next to the test DLL, not in the user's AppData. -->
+    <None Update="portable.lock" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

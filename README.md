@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A [QuickLook](https://github.com/QL-Win/QuickLook) plugin that previews audio
-files (`.wav .mp3 .flac .ogg .oga .m4a .aac .wma .aif .aiff`) with a waveform,
+files (`.wav .mp3 .mp2 .flac .ogg .oga .opus .m4a .m4b .aac .wma .aif .aiff .aifc .amr`) with a waveform,
 a moving playhead, playback transport (play/pause, seek, volume, persisted
 auto-play), and a configurable spectrogram.
 
@@ -13,8 +13,8 @@ auto-play), and a configurable spectrogram.
 
 ## Waveform and channels
 
-Stereo files draw as **Two lanes (split)** by default; the settings flyout's *Stereo display*
-option can combine them into one lane as a **mono average** or a **peak union** (the envelope
+Stereo files draw as **Two lanes** by default; the *Stereo files*
+setting can combine them into one lane as an **average** or by **peaks** (the envelope
 of both channels, so nothing transient is lost).
 
 Mono and multichannel files always show one lane per channel. Files with more than two
@@ -25,20 +25,24 @@ playback downmixes to stereo, or solos the selected channel.
 
 ## Spectrogram
 
-A gear (⚙) button in the toolbar opens a settings flyout. All choices persist:
+A gear (⚙) button in the toolbar opens the settings: Spectrogram, Waveform, Timeline, Readouts,
+Loading and General. All choices persist; the main ones are:
 
 - **Layout** — *Stacked* (waveform above spectrogram, the default) or *Single view*
   (a button toggles between the full-area waveform and spectrogram).
 - **Frequency scale** — Linear, Log, or Mel. The active frequency and amplitude scales
   are shown under the frequency ruler (`Hz LOG` / `Amp dB²`); click either to cycle it.
-- **Amplitude** — Decibel (dB) or Linear.
+- **Amplitude scale** — Decibel (dB), Linear, or dB².
 - **Colormap** — Magma, Viridis, Grayscale, Inferno, Plasma, Turbo, or Heat (RX-style).
-- **Reverse colormap** — flip any map light-based (for print / light backgrounds).
+- **Reverse colors** — flip any map light-based (for print / light backgrounds).
 - **FFT size** — 512 / 1024 / 2048 / 4096 (time-vs-frequency resolution).
 - **Max frequency** — Full / 20 kHz / 10 kHz / 5 kHz.
 - **Contrast** — dB-floor slider (black clip point).
-- **Gamma (detail)** — lifts quiet detail without moving the noise floor.
-- **Hover readout** — MIDI note (default) or Frequency: what the cursor shows over the
+- **Gamma** — lifts quiet detail without moving the noise floor.
+- **Loading → Animation** — what plays while a file is analysed: nineteen to choose
+  from, Random, or Off. Nine of them, *Horizon* (default) included, turn into the finished
+  spectrogram and follow its colormap; the ones marked quiet stay faint and nearly still. Quick files load before any animation appears.
+- **Readouts → Pitch as** — MIDI note (default) or Frequency: what the cursor shows over the
   spectrogram (time · nearest note or Hz · level).
 - **Show file info** — an overlay with embedded tags (title, artist, album, year,
   genre) and cover art when present, plus the file's format, decoder, sample rate,
@@ -55,14 +59,14 @@ playhead during playback. Files open fitted to the whole track (switchable in
 settings). **Ctrl + wheel** or a trackpad pinch zooms the time axis around the pointer;
 **double-click the time axis** (or press `Ctrl+0`) to fit again. By default zoom goes
 past the detail computed on load: once you zoom in, the visible part is re-read and
-redrawn, so you can zoom down to individual samples. The **Time zoom** setting can
+redrawn, so you can zoom down to individual samples. The **Timeline → Zoom** setting can
 instead keep zoom within the detail loaded up front (lighter, but long files can't zoom
 as far), or turn zoom off for the original fixed scale. The mouse wheel scrolls the
 timeline, and trackpad horizontal swipes scroll it directly.
 
 ### Experimental
 
-An **EXPERIMENTAL** section at the bottom of the settings flyout enables the **note
+**Settings → General → Experimental** enables the **note
 overlay**: draw MIDI notes over the spectrogram with a pencil tool, move/resize/select/
 delete them, and export to a Standard MIDI File or copy them as text. Notes align on any
 frequency scale, with a one-click nudge to the Log scale for evenly-spaced semitone rows.
@@ -115,7 +119,8 @@ dotnet test tests/QuickLook.Plugin.AudioViewer.Tests
 ## Requirements
 
 - Windows with **.NET Framework 4.8** (built in on Windows 10 1903+ / Windows 11;
-  installable on older Windows). Media Foundation codecs are used for FLAC/AAC/M4A/WMA.
+  installable on older Windows). Media Foundation codecs are used for FLAC/AAC/M4A/M4B/WMA/MP2/AMR;
+  Opus is decoded by the plugin itself.
 - QuickLook.
 
 ## Releases
@@ -142,5 +147,6 @@ GitHub Release. CI builds and runs the tests on every push/PR. See
 - [NAudio](https://github.com/naudio/NAudio),
   [NAudio.Vorbis](https://github.com/naudio/Vorbis), and
   [NVorbis](https://github.com/NVorbis/NVorbis) — MIT.
+- [Concentus](https://github.com/lostromb/concentus) — the Opus decoder (BSD-3-Clause).
 
 Full third-party license texts are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

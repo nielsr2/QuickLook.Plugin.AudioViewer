@@ -26,6 +26,11 @@
     <SolidColorBrush x:Key="OverlayText" Color="#FFEDEDED"/>
     <SolidColorBrush x:Key="OverlayClose" Color="#FFCCCCCC"/>
     <SolidColorBrush x:Key="Playhead" Color="#FFFF5252"/>
+    <SolidColorBrush x:Key="ControlBackground" Color="#FF383838"/>
+    <SolidColorBrush x:Key="ControlHover" Color="#FF484848"/>
+    <SolidColorBrush x:Key="ControlBorder" Color="#FF7A7A7A"/>
+    <SolidColorBrush x:Key="Accent" Color="#FF4FC3F7"/>
+    <SolidColorBrush x:Key="AccentText" Color="#FF1B1B1B"/>
 
     <!-- Chrome-free glyph button used by the note-layer toolbar (icon only, subtle hover). -->
     <Style x:Key="NoteToolBtn" TargetType="Button">
@@ -52,74 +57,6 @@
       </Setter>
     </Style>
 
-    <!-- Settings popup: section eyebrow, field label and group divider. Keyed (not
-         implicit) so they can't leak into the transport bar or bleed into control
-         templates, and DynamicResource throughout so ThemePalette.Apply re-themes them. -->
-    <Style x:Key="SettingsSectionHeader" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Margin" Value="0,0,0,6"/>
-    </Style>
-
-    <Style x:Key="SettingsFieldLabel" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource SecondaryText}"/>
-      <Setter Property="Margin" Value="0,0,0,2"/>
-    </Style>
-
-    <Style x:Key="SettingsSeparator" TargetType="Border">
-      <Setter Property="Height" Value="1"/>
-      <Setter Property="Background" Value="{DynamicResource PopupBorder}"/>
-      <Setter Property="Opacity" Value="0.6"/>
-      <Setter Property="Margin" Value="0,6,0,6"/>
-      <Setter Property="SnapsToDevicePixels" Value="True"/>
-    </Style>
-
-    <!-- A collapsible settings group: chevron + eyebrow header over a body that starts
-         collapsed. Templated from scratch so it takes the theme brushes rather than the
-         stock Expander chrome, and neither part can take keyboard focus. -->
-    <Style x:Key="SettingsSection" TargetType="Expander">
-      <Setter Property="Focusable" Value="False"/>
-      <Setter Property="IsExpanded" Value="False"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Expander">
-            <StackPanel>
-              <ToggleButton Focusable="False" Cursor="Hand" HorizontalContentAlignment="Stretch"
-                            IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-                <ToggleButton.Template>
-                  <ControlTemplate TargetType="ToggleButton">
-                    <!-- Transparent fill so the whole row, not just the text, is clickable. -->
-                    <Border Background="Transparent" Padding="0,3">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="Chevron" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets"
-                                   FontSize="9" Width="16" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource SecondaryText}"/>
-                        <ContentPresenter VerticalAlignment="Center"/>
-                      </StackPanel>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                      <Trigger Property="IsChecked" Value="True">
-                        <Setter TargetName="Chevron" Property="Text" Value="&#xE70D;"/>
-                      </Trigger>
-                    </ControlTemplate.Triggers>
-                  </ControlTemplate>
-                </ToggleButton.Template>
-                <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
-                           Style="{StaticResource SettingsSectionHeader}" Margin="0"/>
-              </ToggleButton>
-              <ContentPresenter x:Name="Body" Margin="16,6,0,4" Visibility="Collapsed"/>
-            </StackPanel>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsExpanded" Value="True">
-                <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
     <!-- Clickable scale label in the plot's bottom-left corner (FreqScaleBadge / AmpScaleBadge).
          A TextBlock, so it can never take keyboard focus away from Explorer's arrow keys.
          Left-aligned into the corner, under the pane edge rather than the ruler numbers. -->
@@ -131,7 +68,7 @@
       <Setter Property="HorizontalAlignment" Value="Left"/>
       <Setter Property="Padding" Value="2,0"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Visibility" Value="Collapsed"/>
+      <Setter Property="Visibility" Value="Hidden"/>
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
@@ -145,7 +82,7 @@
       <Setter Property="Width" Value="14"/>
       <Setter Property="Height" Value="14"/>
       <Setter Property="HorizontalAlignment" Value="Right"/>
-      <Setter Property="Margin" Value="0,6,0,0"/>
+      <Setter Property="Margin" Value="0,2,0,0"/>
       <Setter Property="Cursor" Value="SizeNWSE"/>
       <Setter Property="ToolTip" Value="Drag to resize"/>
       <Setter Property="Template">
@@ -231,287 +168,309 @@
 
       <ToggleButton x:Name="SettingsButton" Focusable="False" Grid.Column="5" Width="30" Height="28"
                     Margin="6,0,0,0" Content="&#xE713;" FontFamily="Segoe MDL2 Assets"
-                    FontSize="14" Padding="0" ToolTip="Spectrogram settings"/>
+                    FontSize="14" Padding="0" ToolTip="Settings"/>
       <Popup PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom"
-             StaysOpen="False" AllowsTransparency="True" Closed="SettingsPopup_Closed"
+             StaysOpen="False" AllowsTransparency="True" Closed="SettingsPopup_Closed" Opened="SettingsPopup_Opened"
              IsOpen="{Binding IsChecked, ElementName=SettingsButton, Mode=TwoWay}">
-        <!-- Size is set in code from the remembered PluginSettings values, re-clamped to the
-             current screen (SettingsPaneMetrics) so a size saved on a bigger monitor can't
-             push the last group off-screen. The user drags the corner grip to resize. -->
-        <Border x:Name="SettingsPanel" Background="{DynamicResource PopupBackground}"
-                BorderBrush="{DynamicResource PopupBorder}"
-                BorderThickness="1" Padding="12" Margin="0,4,10,10">
-          <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="10" ShadowDepth="2" Opacity="0.5"/>
-          </Border.Effect>
-          <Grid>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="*"/>      <!-- scrollable settings -->
-              <RowDefinition Height="Auto"/>   <!-- resize grip -->
-            </Grid.RowDefinitions>
+        <!-- Size is set in code from the remembered values, re-clamped to the current screen
+             and scaled with the Windows text size (SettingsPaneMetrics). -->
+        <Grid Margin="0,4,10,10" UseLayoutRounding="True" SnapsToDevicePixels="True">
+          <!-- The shadow has its own element: an Effect on the panel would render all its text
+               through a bitmap, which blurs it. -->
+          <Border CornerRadius="6" Background="{DynamicResource PopupBackground}">
+            <Border.Effect>
+              <DropShadowEffect Color="#000000" BlurRadius="10" ShadowDepth="2" Opacity="0.5"/>
+            </Border.Effect>
+          </Border>
+          <Border x:Name="SettingsPanel" Background="{DynamicResource PopupBackground}"
+                  BorderBrush="{DynamicResource PopupBorder}" BorderThickness="1" CornerRadius="6" Padding="10,10,4,2"
+                  TextElement.FontSize="{DynamicResource {x:Static SystemFonts.MessageFontSizeKey}}"
+                  TextElement.FontFamily="{DynamicResource {x:Static SystemFonts.MessageFontFamilyKey}}"
+                  TextOptions.TextFormattingMode="Display" RenderOptions.ClearTypeHint="Enabled"
+                  KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="SettingsPanel_PreviewKeyDown">
+            <Border.Resources>
+              <ResourceDictionary Source="Settings/SettingsStyles.xaml"/>
+            </Border.Resources>
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>      <!-- categories and the selected page -->
+                <RowDefinition Height="Auto"/>   <!-- resize grip -->
+              </Grid.RowDefinitions>
 
-            <!-- Whatever doesn't fit the current height scrolls, so no group is ever
-                 unreachable. Horizontal scrolling stays off so the content tracks width. -->
-            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-          <!-- Grouped into collapsible sections (SettingsSection), all collapsed when the
-               popup is built. Moving whole label+control blocks between
-               groups is safe, but the ComboBoxItem order INSIDE each combo is load-bearing:
-               the handlers cast SelectedIndex straight to the enum / size array. -->
-          <StackPanel Margin="0,0,6,0">
+              <!-- Moving whole rows between pages is safe, but the ComboBoxItem order INSIDE each
+                   combo is load-bearing: the handlers cast SelectedIndex straight to the enum /
+                   size array. Every control needs an AutomationProperties.Name (a test checks). -->
+              <TabControl x:Name="SettingsTabs" TabStripPlacement="Left" SelectionChanged="SettingsTabs_Changed">
 
-            <!-- ===== ANALYSIS: which part of the signal, at what resolution ===== -->
-            <Expander Header="ANALYSIS" Style="{StaticResource SettingsSection}">
-              <StackPanel>
-                <TextBlock Text="Frequency scale" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="FreqCombo" Margin="0,0,0,8" SelectionChanged="FreqCombo_Changed">
-                  <ComboBoxItem Content="Linear"/>
-                  <ComboBoxItem Content="Log"/>
-                  <ComboBoxItem Content="Mel"/>
-                </ComboBox>
+                <!-- ===== What the spectrogram shows, and how it is coloured ===== -->
+                <TabItem Header="Spectrogram">
+                  <StackPanel>
+                    <HeaderedContentControl Header="Colormap" Style="{StaticResource Row}">
+                      <ComboBox x:Name="ColorCombo" AutomationProperties.Name="Colormap" SelectionChanged="ColorCombo_Changed">
+                        <ComboBoxItem Content="Magma"/>
+                        <ComboBoxItem Content="Viridis"/>
+                        <ComboBoxItem Content="Grayscale"/>
+                        <ComboBoxItem Content="Inferno"/>
+                        <ComboBoxItem Content="Plasma"/>
+                        <ComboBoxItem Content="Turbo"/>
+                        <ComboBoxItem Content="Heat"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <!-- Casts to ReverseColormapMode. -->
+                    <HeaderedContentControl Header="Reverse colors" Style="{StaticResource Row}">
+                      <ComboBox x:Name="ReverseCombo" AutomationProperties.Name="Reverse colors" SelectionChanged="ReverseCombo_Changed">
+                        <ComboBoxItem Content="Never"/>
+                        <ComboBoxItem Content="Always"/>
+                        <ComboBoxItem Content="In light theme only"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Header="Contrast" Style="{StaticResource Row}">
+                      <DockPanel>
+                        <TextBlock Style="{StaticResource SliderValue}"
+                                   Text="{Binding Value, ElementName=ContrastSlider, StringFormat={}{0:0} dB}"/>
+                        <Slider x:Name="ContrastSlider" AutomationProperties.Name="Contrast, dB floor"
+                                Minimum="-120" Maximum="-40" SmallChange="1" LargeChange="10"
+                                ToolTip="Anything quieter than this is drawn as silence"
+                                ValueChanged="ContrastSlider_Changed"/>
+                      </DockPanel>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Header="Gamma" Style="{StaticResource Row}">
+                      <DockPanel>
+                        <TextBlock Style="{StaticResource SliderValue}"
+                                   Text="{Binding Value, ElementName=GammaSlider, StringFormat={}{0:0.00}}"/>
+                        <Slider x:Name="GammaSlider" AutomationProperties.Name="Gamma"
+                                Minimum="0.3" Maximum="2.0" SmallChange="0.05" LargeChange="0.25"
+                                ToolTip="Below 1 brings out quiet detail"
+                                ValueChanged="GammaSlider_Changed"/>
+                      </DockPanel>
+                    </HeaderedContentControl>
+                    <!-- Casts to AmplitudeScale. -->
+                    <HeaderedContentControl Header="Amplitude scale" Style="{StaticResource Row}">
+                      <ComboBox x:Name="AmpCombo" AutomationProperties.Name="Amplitude scale" SelectionChanged="AmpCombo_Changed">
+                        <ComboBoxItem Content="Decibel (dB)"/>
+                        <ComboBoxItem Content="Linear"/>
+                        <ComboBoxItem Content="dB² (lifts quiet detail)"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Header="Frequency scale" Style="{StaticResource Row}">
+                      <ComboBox x:Name="FreqCombo" AutomationProperties.Name="Frequency scale" SelectionChanged="FreqCombo_Changed">
+                        <ComboBoxItem Content="Linear"/>
+                        <ComboBoxItem Content="Log"/>
+                        <ComboBoxItem Content="Mel"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Header="Max frequency" Style="{StaticResource Row}">
+                      <ComboBox x:Name="MaxFreqCombo" AutomationProperties.Name="Max frequency" SelectionChanged="MaxFreqCombo_Changed">
+                        <ComboBoxItem Content="Full"/>
+                        <ComboBoxItem Content="20 kHz"/>
+                        <ComboBoxItem Content="10 kHz"/>
+                        <ComboBoxItem Content="5 kHz"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Header="FFT size" Style="{StaticResource Row}">
+                      <ComboBox x:Name="FftCombo" AutomationProperties.Name="FFT size" SelectionChanged="FftCombo_Changed"
+                                ToolTip="Larger: finer pitch, coarser time">
+                        <ComboBoxItem Content="512"/>
+                        <ComboBoxItem Content="1024"/>
+                        <ComboBoxItem Content="2048"/>
+                        <ComboBoxItem Content="4096"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                  </StackPanel>
+                </TabItem>
 
-                <TextBlock Text="Max frequency" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="MaxFreqCombo" Margin="0,0,0,8" SelectionChanged="MaxFreqCombo_Changed">
-                  <ComboBoxItem Content="Full"/>
-                  <ComboBoxItem Content="20 kHz"/>
-                  <ComboBoxItem Content="10 kHz"/>
-                  <ComboBoxItem Content="5 kHz"/>
-                </ComboBox>
+                <TabItem Header="Waveform">
+                  <StackPanel>
+                    <!-- Items are generated from ThemePalette.WavePalette so the list and the
+                         stored hex values cannot drift apart. -->
+                    <HeaderedContentControl Header="Color" Style="{StaticResource Row}">
+                      <ComboBox x:Name="WaveColorCombo" AutomationProperties.Name="Waveform color"
+                                TextSearch.TextPath="Name" SelectionChanged="WaveColorCombo_Changed">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate>
+                            <DockPanel>
+                              <Rectangle Width="12" Height="12" RadiusX="2" RadiusY="2" Margin="0,0,6,0"
+                                         VerticalAlignment="Center" Fill="{Binding Swatch}"/>
+                              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Header="Stereo files" Style="{StaticResource Row}">
+                      <ComboBox x:Name="StereoModeCombo" AutomationProperties.Name="Stereo files" SelectionChanged="StereoModeCombo_Changed">
+                        <ComboBoxItem Content="Two lanes"/>
+                        <ComboBoxItem Content="One lane, average"/>
+                        <ComboBoxItem Content="One lane, peaks"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <TextBlock Style="{StaticResource Hint}"
+                               Text="Mono and multichannel files always show one lane per channel."/>
+                    <CheckBox x:Name="AutoFitCheck" Content="Magnify quiet files to fill the lane"
+                              Checked="AutoFitCheck_Changed" Unchecked="AutoFitCheck_Changed"/>
+                    <CheckBox x:Name="ClipMarkCheck" Content="Mark peaks cut off by the lane edge"
+                              Checked="ClipMarkCheck_Changed" Unchecked="ClipMarkCheck_Changed"/>
+                    <CheckBox x:Name="GainSliderCheck" Content="Show a vertical zoom slider"
+                              Checked="GainSliderCheck_Changed" Unchecked="GainSliderCheck_Changed"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
+                               Text="Alt + wheel also zooms vertically; press 0 to reset."/>
+                  </StackPanel>
+                </TabItem>
 
-                <TextBlock Text="FFT size" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="FftCombo" SelectionChanged="FftCombo_Changed">
-                  <ComboBoxItem Content="512"/>
-                  <ComboBoxItem Content="1024"/>
-                  <ComboBoxItem Content="2048"/>
-                  <ComboBoxItem Content="4096"/>
-                </ComboBox>
-              </StackPanel>
-            </Expander>
+                <TabItem Header="Timeline">
+                  <StackPanel>
+                    <!-- Casts to TimeZoomMode. -->
+                    <HeaderedContentControl Header="Zoom" Style="{StaticResource Row}">
+                      <ComboBox x:Name="TimeZoomCombo" AutomationProperties.Name="Time zoom" SelectionChanged="TimeZoomCombo_Changed">
+                        <ComboBoxItem Content="Off (fixed scale)"/>
+                        <ComboBoxItem Content="Basic"/>
+                        <ComboBoxItem Content="Deep"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <TextBlock x:Name="TimeZoomHint" Style="{StaticResource Hint}"/>
+                    <CheckBox x:Name="FitOnOpenCheck" Content="Show the whole track when opening a file"
+                              Checked="FitOnOpenCheck_Changed" Unchecked="FitOnOpenCheck_Changed"/>
+                    <!-- Casts to TimeAxisDensity. -->
+                    <HeaderedContentControl Header="Time marks" Style="{StaticResource Row}">
+                      <ComboBox x:Name="TimeDensityCombo" AutomationProperties.Name="Time marks" SelectionChanged="TimeDensityCombo_Changed">
+                        <ComboBoxItem Content="Sparse"/>
+                        <ComboBoxItem Content="Normal"/>
+                        <ComboBoxItem Content="Dense"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
 
-            <!-- ===== APPEARANCE: how magnitude maps to colour ===== -->
-            <Border Style="{StaticResource SettingsSeparator}"/>
-            <Expander Header="APPEARANCE" Style="{StaticResource SettingsSection}">
-              <StackPanel>
-                <TextBlock Text="Amplitude" Style="{StaticResource SettingsFieldLabel}"/>
-                <!-- Order is load-bearing: the handler casts SelectedIndex to AmplitudeScale. -->
-                <ComboBox x:Name="AmpCombo" SelectionChanged="AmpCombo_Changed">
-                  <ComboBoxItem Content="Decibel (dB)"/>
-                  <ComboBoxItem Content="Linear"/>
-                  <ComboBoxItem Content="dB² (lifts quiet detail)"/>
-                </ComboBox>
-                <TextBlock Text="dB² halves the log gain against the same contrast floor, so background detail and upper partials sit higher up the colour ramp than plain dB."
-                           Style="{StaticResource SettingsFieldLabel}" TextWrapping="Wrap" Margin="0,2,0,8"/>
+                    <!-- Deep zoom only. Both combos cast SelectedIndex to their enum. -->
+                    <StackPanel x:Name="DeepZoomPanel">
+                      <TextBlock Text="Deep zoom" Style="{StaticResource Group}"/>
+                      <HeaderedContentControl Header="Closest zoom" Style="{StaticResource Row}">
+                        <ComboBox x:Name="DeepZoomLimitCombo" AutomationProperties.Name="Closest zoom" SelectionChanged="DeepZoomLimitCombo_Changed">
+                          <ComboBoxItem Content="1 ms per pixel"/>
+                          <ComboBoxItem Content="0.1 ms per pixel"/>
+                          <ComboBoxItem Content="Single samples"/>
+                        </ComboBox>
+                      </HeaderedContentControl>
+                      <CheckBox x:Name="DeepZoomSpectrogramCheck" Content="Sharpen the spectrogram too"
+                                Checked="DeepZoomSpectrogramCheck_Changed" Unchecked="DeepZoomSpectrogramCheck_Changed"
+                                ToolTip="Off: only the waveform gains detail"/>
+                      <HeaderedContentControl Header="Spectrogram overlap" Style="{StaticResource Row}">
+                        <ComboBox x:Name="DeepZoomOverlapCombo" AutomationProperties.Name="Spectrogram overlap"
+                                  SelectionChanged="DeepZoomOverlapCombo_Changed">
+                          <ComboBoxItem Content="75 % (fastest)"/>
+                          <ComboBoxItem Content="87.5 %"/>
+                          <ComboBoxItem Content="93.75 % (smoothest)"/>
+                        </ComboBox>
+                      </HeaderedContentControl>
+                    </StackPanel>
+                  </StackPanel>
+                </TabItem>
 
-                <TextBlock Text="Contrast (dB floor)" Style="{StaticResource SettingsFieldLabel}"/>
-                <Slider x:Name="ContrastSlider" Margin="0,0,0,8" Minimum="-120" Maximum="-40"
-                        SmallChange="1" LargeChange="10" ValueChanged="ContrastSlider_Changed"/>
+                <!-- ===== What is written on top: hover readout, file info, time ===== -->
+                <TabItem Header="Readouts">
+                  <StackPanel>
+                    <TextBlock Text="Under the pointer" Style="{StaticResource Group}" Margin="0,0,0,8"/>
+                    <!-- Casts to HoverReadoutStyle. -->
+                    <HeaderedContentControl Header="Style" Style="{StaticResource Row}">
+                      <ComboBox x:Name="HoverStyleCombo" AutomationProperties.Name="Pointer readout style" SelectionChanged="HoverStyleCombo_Changed">
+                        <ComboBoxItem Content="Labeled box"/>
+                        <ComboBoxItem Content="One line"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Header="Pitch as" Style="{StaticResource Row}">
+                      <ComboBox x:Name="HoverModeCombo" AutomationProperties.Name="Pitch as" SelectionChanged="HoverModeCombo_Changed">
+                        <ComboBoxItem Content="MIDI note"/>
+                        <ComboBoxItem Content="Frequency"/>
+                        <ComboBoxItem Content="Note + frequency"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <CheckBox x:Name="HoverTimeCheck" Content="Show time"
+                              Checked="HoverFieldCheck_Changed" Unchecked="HoverFieldCheck_Changed"/>
+                    <CheckBox x:Name="HoverPitchCheck" Content="Show pitch"
+                              Checked="HoverFieldCheck_Changed" Unchecked="HoverFieldCheck_Changed"/>
+                    <CheckBox x:Name="HoverLevelCheck" Content="Show level"
+                              Checked="HoverFieldCheck_Changed" Unchecked="HoverFieldCheck_Changed"/>
+                    <CheckBox x:Name="HoverKeepInViewCheck" Content="Keep it inside the view near the edges"
+                              Checked="HoverKeepInViewCheck_Changed" Unchecked="HoverKeepInViewCheck_Changed"/>
 
-                <TextBlock Text="Gamma (detail)" Style="{StaticResource SettingsFieldLabel}"/>
-                <Slider x:Name="GammaSlider" Margin="0,0,0,8" Minimum="0.3" Maximum="2.0"
-                        SmallChange="0.05" LargeChange="0.25" ValueChanged="GammaSlider_Changed"/>
+                    <TextBlock Text="File info and time" Style="{StaticResource Group}"/>
+                    <CheckBox x:Name="FileInfoCheck" Content="Show file info"
+                              Checked="FileInfoCheck_Changed" Unchecked="FileInfoCheck_Changed"/>
+                    <HeaderedContentControl Header="File info style" Style="{StaticResource Row}">
+                      <ComboBox x:Name="FileInfoStyleCombo" AutomationProperties.Name="File info style" SelectionChanged="FileInfoStyleCombo_Changed">
+                        <ComboBoxItem Content="Icon (hover)"/>
+                        <ComboBoxItem Content="Draggable box"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <CheckBox x:Name="MillisecondsCheck" Content="Show milliseconds in the playback time"
+                              Checked="MillisecondsCheck_Changed" Unchecked="MillisecondsCheck_Changed"/>
+                  </StackPanel>
+                </TabItem>
 
-                <TextBlock Text="Colormap" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="ColorCombo" Margin="0,0,0,8" SelectionChanged="ColorCombo_Changed">
-                  <ComboBoxItem Content="Magma"/>
-                  <ComboBoxItem Content="Viridis"/>
-                  <ComboBoxItem Content="Grayscale"/>
-                  <ComboBoxItem Content="Inferno"/>
-                  <ComboBoxItem Content="Plasma"/>
-                  <ComboBoxItem Content="Turbo"/>
-                  <ComboBoxItem Content="Heat"/>
-                </ComboBox>
+                <TabItem Header="Loading">
+                  <StackPanel>
+                    <!-- Casts to LoadingAnimation. -->
+                    <HeaderedContentControl Header="Animation" Style="{StaticResource Row}">
+                      <ComboBox x:Name="LoadingCombo" AutomationProperties.Name="Loading animation" SelectionChanged="LoadingCombo_Changed">
+                        <ComboBoxItem Content="Off (text only)"/>
+                        <ComboBoxItem Content="Random"/>
+                        <ComboBoxItem Content="Scanner"/>
+                        <ComboBoxItem Content="Pulse"/>
+                        <ComboBoxItem Content="Shimmer"/>
+                        <ComboBoxItem Content="Stardust"/>
+                        <ComboBoxItem Content="Lissajous"/>
+                        <ComboBoxItem Content="Tape reels"/>
+                        <ComboBoxItem Content="Seismograph"/>
+                        <ComboBoxItem Content="Falling blocks"/>
+                        <ComboBoxItem Content="Cat on the line"/>
+                        <ComboBoxItem Content="Mic check"/>
+                        <ComboBoxItem Content="Stretch →"/>
+                        <ComboBoxItem Content="Prism →"/>
+                        <ComboBoxItem Content="Focus pull →"/>
+                        <ComboBoxItem Content="Ridgelines →"/>
+                        <ComboBoxItem Content="Embers →"/>
+                        <ComboBoxItem Content="Horizon (quiet) →"/>
+                        <ComboBoxItem Content="Soft focus (quiet) →"/>
+                        <ComboBoxItem Content="Low hills (quiet) →"/>
+                        <ComboBoxItem Content="Settling dust (quiet) →"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <TextBlock Style="{StaticResource Hint}"
+                               Text="Those marked → turn into the finished spectrogram, in the colors of your colormap."/>
+                    <TextBlock Style="{StaticResource Hint}"
+                               Text="Quick files load before any animation appears."/>
+                  </StackPanel>
+                </TabItem>
 
-                <!-- Order is load-bearing: the handler casts SelectedIndex to ReverseColormapMode. -->
-                <TextBlock Text="Reverse colormap" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="ReverseCombo" SelectionChanged="ReverseCombo_Changed">
-                  <ComboBoxItem Content="Never"/>
-                  <ComboBoxItem Content="Always"/>
-                  <ComboBoxItem Content="Auto (light mode only)"/>
-                </ComboBox>
-                <TextBlock Text="Auto flips the map to its light-based form whenever the light theme is active, so it suits a light background and prints sensibly."
-                           Style="{StaticResource SettingsFieldLabel}" TextWrapping="Wrap" Margin="0,2,0,8"/>
-              </StackPanel>
-            </Expander>
+                <TabItem Header="General">
+                  <StackPanel>
+                    <!-- Casts to ThemeMode. -->
+                    <HeaderedContentControl Header="Theme" Style="{StaticResource Row}">
+                      <ComboBox x:Name="ThemeCombo" AutomationProperties.Name="Theme" SelectionChanged="ThemeCombo_Changed">
+                        <ComboBoxItem Content="Follow QuickLook"/>
+                        <ComboBoxItem Content="Light"/>
+                        <ComboBoxItem Content="Dark"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Header="Layout" Style="{StaticResource Row}">
+                      <ComboBox x:Name="LayoutCombo" AutomationProperties.Name="Layout" SelectionChanged="LayoutCombo_Changed">
+                        <ComboBoxItem Content="Stacked"/>
+                        <ComboBoxItem Content="Single view"/>
+                      </ComboBox>
+                    </HeaderedContentControl>
+                    <TextBlock Text="Experimental" Style="{StaticResource Group}"/>
+                    <CheckBox x:Name="NoteLayerCheck" Content="Note overlay"
+                              Checked="NoteLayerCheck_Changed" Unchecked="NoteLayerCheck_Changed"/>
+                    <TextBlock Style="{StaticResource Hint}"
+                               Text="Draw, edit and export MIDI notes over the spectrogram."/>
+                  </StackPanel>
+                </TabItem>
+              </TabControl>
 
-            <!-- ===== THEME: palette selection and the waveform's own colour ===== -->
-            <Border Style="{StaticResource SettingsSeparator}"/>
-            <Expander Header="THEME" Style="{StaticResource SettingsSection}">
-              <StackPanel>
-                <!-- Order is load-bearing: the handler casts SelectedIndex to ThemeMode. -->
-                <TextBlock Text="Appearance" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="ThemeCombo" Margin="0,0,0,8" SelectionChanged="ThemeCombo_Changed">
-                  <ComboBoxItem Content="Follow QuickLook"/>
-                  <ComboBoxItem Content="Light"/>
-                  <ComboBoxItem Content="Dark"/>
-                </ComboBox>
-
-                <!-- Items are generated from ThemePalette.WavePalette so the list and the
-                     stored hex values cannot drift apart. -->
-                <TextBlock Text="Waveform colour" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="WaveColorCombo" Margin="0,0,0,8" SelectionChanged="WaveColorCombo_Changed"/>
-              </StackPanel>
-            </Expander>
-
-            <!-- ===== OVERLAYS: what is drawn on top, and the cursor readout ===== -->
-            <Border Style="{StaticResource SettingsSeparator}"/>
-            <Expander Header="OVERLAYS" Style="{StaticResource SettingsSection}">
-              <StackPanel>
-                <!-- Order is load-bearing: the handler casts SelectedIndex to HoverReadoutStyle. -->
-                <TextBlock Text="Hover readout style" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="HoverStyleCombo" Margin="0,0,0,8" SelectionChanged="HoverStyleCombo_Changed">
-                  <ComboBoxItem Content="Labelled box"/>
-                  <ComboBoxItem Content="Compact (one line)"/>
-                </ComboBox>
-
-                <TextBlock Text="Hover readout" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="HoverModeCombo" Margin="0,0,0,8" SelectionChanged="HoverModeCombo_Changed">
-                  <ComboBoxItem Content="MIDI note"/>
-                  <ComboBoxItem Content="Frequency"/>
-                  <ComboBoxItem Content="Note + frequency"/>
-                </ComboBox>
-
-                <TextBlock Text="Show in readout" Style="{StaticResource SettingsFieldLabel}"/>
-                <CheckBox x:Name="HoverTimeCheck" Content="Time" Foreground="{DynamicResource PrimaryText}"
-                          Checked="HoverFieldCheck_Changed" Unchecked="HoverFieldCheck_Changed"/>
-                <CheckBox x:Name="HoverPitchCheck" Content="Note / frequency" Foreground="{DynamicResource PrimaryText}"
-                          Checked="HoverFieldCheck_Changed" Unchecked="HoverFieldCheck_Changed"/>
-                <CheckBox x:Name="HoverLevelCheck" Content="Level" Foreground="{DynamicResource PrimaryText}"
-                          Checked="HoverFieldCheck_Changed" Unchecked="HoverFieldCheck_Changed"/>
-
-                <CheckBox x:Name="HoverKeepInViewCheck" Content="Keep readout inside the pane"
-                          Foreground="{DynamicResource PrimaryText}" Margin="0,4,0,8"
-                          Checked="HoverKeepInViewCheck_Changed" Unchecked="HoverKeepInViewCheck_Changed"
-                          ToolTip="Flip the readout to the other side of the cursor near an edge, instead of letting it clip"/>
-
-                <CheckBox x:Name="FileInfoCheck" Content="Show file info" Foreground="{DynamicResource PrimaryText}"
-                          Margin="0,0,0,8" Checked="FileInfoCheck_Changed" Unchecked="FileInfoCheck_Changed"/>
-
-                <TextBlock Text="File info style" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="FileInfoStyleCombo" Margin="0,0,0,8" SelectionChanged="FileInfoStyleCombo_Changed">
-                  <ComboBoxItem Content="Icon (hover)"/>
-                  <ComboBoxItem Content="Draggable box"/>
-                </ComboBox>
-
-                <CheckBox x:Name="MillisecondsCheck" Content="Milliseconds in time readout"
-                          Foreground="{DynamicResource PrimaryText}" Margin="0,0,0,8"
-                          Checked="MillisecondsCheck_Changed" Unchecked="MillisecondsCheck_Changed"
-                          ToolTip="Show the playhead and duration as mm:ss.mmm instead of mm:ss"/>
-              </StackPanel>
-            </Expander>
-
-            <!-- ===== WAVEFORM: how a stereo file's waveform is drawn (stereo only) ===== -->
-            <Border Style="{StaticResource SettingsSeparator}"/>
-            <Expander Header="WAVEFORM" Style="{StaticResource SettingsSection}">
-              <StackPanel>
-                <TextBlock Text="Stereo display" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="StereoModeCombo" SelectionChanged="StereoModeCombo_Changed">
-                  <ComboBoxItem Content="Two lanes (split)"/>
-                  <ComboBoxItem Content="Combined — mono average"/>
-                  <ComboBoxItem Content="Combined — peak union"/>
-                </ComboBox>
-                <TextBlock Text="Applies to stereo files. Mono and multichannel always show one lane per channel."
-                           Style="{StaticResource SettingsFieldLabel}" TextWrapping="Wrap" Margin="0,2,0,8"/>
-
-                <CheckBox x:Name="AutoFitCheck" Content="Auto-fit quiet waveforms"
-                          Foreground="{DynamicResource PrimaryText}"
-                          Checked="AutoFitCheck_Changed" Unchecked="AutoFitCheck_Changed"
-                          ToolTip="Magnify a quiet file so its waveform fills the lane"/>
-                <TextBlock Text="Alt + wheel zooms vertically; 0 resets. A badge shows the factor whenever the waveform is magnified."
-                           Style="{StaticResource SettingsFieldLabel}" TextWrapping="Wrap" Margin="0,2,0,4"/>
-
-                <CheckBox x:Name="ClipMarkCheck" Content="Mark clipped columns"
-                          Foreground="{DynamicResource PrimaryText}"
-                          Checked="ClipMarkCheck_Changed" Unchecked="ClipMarkCheck_Changed"
-                          ToolTip="Highlight columns whose peaks the lane edge cut off"/>
-
-                <CheckBox x:Name="GainSliderCheck" Content="Show zoom slider"
-                          Foreground="{DynamicResource PrimaryText}" Margin="0,0,0,8"
-                          Checked="GainSliderCheck_Changed" Unchecked="GainSliderCheck_Changed"
-                          ToolTip="Add a vertical-zoom slider next to the time readout"/>
-              </StackPanel>
-            </Expander>
-
-            <!-- ===== TIMELINE: time zoom and the time axis ===== -->
-            <Border Style="{StaticResource SettingsSeparator}"/>
-            <Expander Header="TIMELINE" Style="{StaticResource SettingsSection}">
-              <StackPanel>
-                <!-- Order is load-bearing: the handler casts SelectedIndex to TimeZoomMode. -->
-                <TextBlock Text="Time zoom" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="TimeZoomCombo" SelectionChanged="TimeZoomCombo_Changed">
-                  <ComboBoxItem Content="Fixed scale (no zoom)"/>
-                  <ComboBoxItem Content="Zoom within loaded detail"/>
-                  <ComboBoxItem Content="Deep zoom (re-render)"/>
-                </ComboBox>
-                <TextBlock x:Name="TimeZoomHint" Style="{StaticResource SettingsFieldLabel}"
-                           TextWrapping="Wrap" Margin="0,2,0,4"/>
-
-                <CheckBox x:Name="FitOnOpenCheck" Content="Open fitted to the whole track"
-                          Foreground="{DynamicResource PrimaryText}" Margin="0,0,0,8"
-                          Checked="FitOnOpenCheck_Changed" Unchecked="FitOnOpenCheck_Changed"
-                          ToolTip="Otherwise open at the detailed 80 px/s scale"/>
-
-                <!-- Deep zoom only. Both combos cast SelectedIndex to their enum: order is load-bearing. -->
-                <StackPanel x:Name="DeepZoomPanel">
-                  <TextBlock Text="Deepest zoom" Style="{StaticResource SettingsFieldLabel}"/>
-                  <ComboBox x:Name="DeepZoomLimitCombo" Margin="0,0,0,6" SelectionChanged="DeepZoomLimitCombo_Changed">
-                    <ComboBoxItem Content="1 ms per pixel"/>
-                    <ComboBoxItem Content="0.1 ms per pixel"/>
-                    <ComboBoxItem Content="Single samples"/>
-                  </ComboBox>
-                  <CheckBox x:Name="DeepZoomSpectrogramCheck" Content="Re-render the spectrogram too"
-                            Foreground="{DynamicResource PrimaryText}" Margin="0,0,0,6"
-                            Checked="DeepZoomSpectrogramCheck_Changed" Unchecked="DeepZoomSpectrogramCheck_Changed"
-                            ToolTip="Off: only the waveform gains detail, and the spectrogram is stretched"/>
-                  <TextBlock Text="Spectrogram overlap when zoomed" Style="{StaticResource SettingsFieldLabel}"/>
-                  <ComboBox x:Name="DeepZoomOverlapCombo" Margin="0,0,0,8" SelectionChanged="DeepZoomOverlapCombo_Changed"
-                            ToolTip="More overlap gives a smoother image when zoomed far in, at more computation">
-                    <ComboBoxItem Content="75 % (fastest)"/>
-                    <ComboBoxItem Content="87.5 %"/>
-                    <ComboBoxItem Content="93.75 % (smoothest)"/>
-                  </ComboBox>
-                </StackPanel>
-
-                <!-- Order is load-bearing: the handler casts SelectedIndex to TimeAxisDensity. -->
-                <TextBlock Text="Time axis marks" Style="{StaticResource SettingsFieldLabel}"/>
-                <ComboBox x:Name="TimeDensityCombo" Margin="0,0,0,8" SelectionChanged="TimeDensityCombo_Changed">
-                  <ComboBoxItem Content="Sparse"/>
-                  <ComboBoxItem Content="Normal"/>
-                  <ComboBoxItem Content="Dense"/>
-                </ComboBox>
-              </StackPanel>
-            </Expander>
-
-            <!-- ===== LAYOUT: the header doubles as this group's only field label ===== -->
-            <Border Style="{StaticResource SettingsSeparator}"/>
-            <Expander Header="LAYOUT" Style="{StaticResource SettingsSection}">
-              <StackPanel>
-                <ComboBox x:Name="LayoutCombo" SelectionChanged="LayoutCombo_Changed">
-                  <ComboBoxItem Content="Stacked"/>
-                  <ComboBoxItem Content="Single view"/>
-                </ComboBox>
-              </StackPanel>
-            </Expander>
-
-            <!-- ===== EXPERIMENTAL: off by default; the user must opt in here ===== -->
-            <Border Style="{StaticResource SettingsSeparator}"/>
-            <Expander Header="EXPERIMENTAL" Style="{StaticResource SettingsSection}">
-              <StackPanel>
-                <CheckBox x:Name="NoteLayerCheck" Content="Note overlay (experimental)"
-                          Foreground="{DynamicResource PrimaryText}" Margin="0,0,0,4"
-                          Checked="NoteLayerCheck_Changed" Unchecked="NoteLayerCheck_Changed"
-                          ToolTip="Draw, edit and export MIDI notes over the spectrogram"/>
-                <TextBlock Text="Draw, edit and export MIDI notes over the spectrogram. Rough edges — opt in."
-                           Style="{StaticResource SettingsFieldLabel}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-              </StackPanel>
-            </Expander>
-          </StackPanel>
-            </ScrollViewer>
-
-            <Thumb x:Name="SettingsResizeGrip" Grid.Row="1" Style="{StaticResource SettingsResizeGrip}"
-                   DragDelta="SettingsResizeGrip_DragDelta"
-                   DragCompleted="SettingsResizeGrip_DragCompleted"/>
-          </Grid>
-        </Border>
+              <Thumb x:Name="SettingsResizeGrip" Grid.Row="1" Style="{StaticResource SettingsResizeGrip}"
+                     DragDelta="SettingsResizeGrip_DragDelta"
+                     DragCompleted="SettingsResizeGrip_DragCompleted"/>
+            </Grid>
+          </Border>
+        </Grid>
       </Popup>
     </Grid>
 
@@ -536,6 +495,8 @@
          in time; long files render in full and scroll instead of truncating.
          Single-view layout collapses the wave row to 0 and toggles one view.
          Timeline width is set in code; MinWidth keeps short files filling the pane. -->
+    <!-- The rulers, colorbar, scale badges and scrollbar are Hidden, never Collapsed, when not
+         in use, so the plot keeps one size from opening to finished (ConstantSizeTests). -->
     <Grid Grid.Row="2" x:Name="ViewPaneGrid">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" SharedSizeGroup="LeftGutter"/>   <!-- frequency ruler -->
@@ -550,14 +511,14 @@
       <!-- Frequency axis. Same height as the views row; TopFraction (set in code)
            aligns its ticks to the spectrogram band (0 single-view, 0.2 stacked). -->
       <ctl:FrequencyRuler x:Name="FreqRuler" Grid.Column="0" Grid.Row="0" Width="46"
-                          Visibility="Collapsed"/>
+                          Visibility="Hidden"/>
 
       <!-- Amplitude axis (dBFS), same cell as the frequency ruler but covering the
            waveform band above it. Both are 46 wide so the shared LeftGutter column keeps
            a constant width whichever is showing — otherwise the seek bar and horizontal
            scrollbar, which share that group, would jump sideways as views toggle. -->
       <ctl:AmplitudeRuler x:Name="AmpRuler" Grid.Column="0" Grid.Row="0" Width="46"
-                          Visibility="Collapsed"/>
+                          Visibility="Hidden"/>
 
       <!-- Content column: the scroll + overlays. Internals unchanged. -->
       <Grid x:Name="ContentGrid" Grid.Column="1" Grid.Row="0" ClipToBounds="True">
@@ -602,9 +563,25 @@
                        IsHitTestVisible="False"/>
           </Grid>
         </ScrollViewer>
-        <TextBlock x:Name="StatusText" Foreground="{DynamicResource SecondaryText}"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                   Text="Loading…"/>
+        <ctl:LoadingOverlay x:Name="Loading"/>
+        <!-- Progress messages (the ones shown with the animation off) match the animations'
+             caption; errors and notes, which can be long, keep the normal size. -->
+        <TextBlock x:Name="StatusText" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Text="Loading…">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Setter Property="Foreground" Value="{DynamicResource SecondaryText}"/>
+              <Style.Triggers>
+                <Trigger Property="Text" Value="Generating spectrogram…">
+                  <Setter Property="FontSize" Value="16"/>
+                </Trigger>
+                <Trigger Property="Text" Value="Analyzing waveform…">
+                  <Setter Property="FontSize" Value="16"/>
+                </Trigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
 
         <!-- Hover readout (time · frequency · level under the cursor). -->
         <Border x:Name="HoverReadout" HorizontalAlignment="Left" VerticalAlignment="Top"
@@ -729,7 +706,7 @@
 
       <!-- Colorbar legend. -->
       <ctl:SpectrogramColorbar x:Name="Colorbar" Grid.Column="2" Grid.Row="0" Width="52"
-                               Margin="6,0,0,0" Visibility="Collapsed"/>
+                               Margin="6,0,0,0" Visibility="Hidden"/>
 
       <!-- Time axis below the content column. It fills this cell and draws only the
            visible slice of the timeline, taking the scroll offset from ViewScroll. It was
@@ -763,7 +740,7 @@
         <ColumnDefinition Width="Auto" SharedSizeGroup="RightGutter"/>
       </Grid.ColumnDefinitions>
       <ScrollBar x:Name="HScroll" Grid.Column="1" Orientation="Horizontal" Minimum="0"
-                 Margin="0,6,0,0" Visibility="Collapsed" Scroll="HScroll_Scroll"/>
+                 Margin="0,6,0,0" Visibility="Hidden" Scroll="HScroll_Scroll"/>
     </Grid>
 
     <!-- Channel selector (multichannel files only) + spectrogram toggle -->

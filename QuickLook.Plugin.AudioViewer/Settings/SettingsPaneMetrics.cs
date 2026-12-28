@@ -3,64 +3,40 @@ using System;
 namespace QuickLook.Plugin.AudioViewer.Settings
 {
     /// <summary>
-    /// Size limits for the user-resizable settings popup. Pure arithmetic, kept free of
-    /// WPF so the clamping is unit-tested: a remembered size must never be able to push
-    /// the pane past the bottom of the screen and hide the last group.
+    /// Size limits for the user-resizable settings panel. Pure arithmetic, kept free of WPF so
+    /// the clamping is unit-tested. Widths and heights grow with the Windows text size
+    /// (<c>textScale</c>, 1 = 100 %), so the labels that fit at the minimum still do.
     /// </summary>
     internal static class SettingsPaneMetrics
     {
-        internal const double MinWidth = 220;
-        internal const double MaxWidth = 560;
-        internal const double MinHeight = 220;
+        internal const double MinWidth = 420;
+        internal const double MaxWidth = 760;
+        internal const double MinHeight = 240;
 
-        /// <summary>Preferred size on a screen with room for it.</summary>
-        internal const double DefaultWidth = 300;
-        internal const double DefaultHeight = 520;
+        internal const double DefaultWidth = 480;
+        internal const double DefaultHeight = 380;
 
         /// <summary>
-        /// Vertical room reserved for the transport bar above the popup, its drop shadow
-        /// and the taskbar, so the pane never runs to the very edge of the work area.
+        /// Vertical room reserved for the transport bar above the panel, its drop shadow
+        /// and the taskbar, so it never runs to the very edge of the work area.
         /// </summary>
         internal const double WorkAreaMargin = 140;
 
-        internal static double ClampWidth(double width)
+        internal static double ClampWidth(double width, double textScale = 1) =>
+            double.IsNaN(width) ? DefaultWidth * textScale
+                : Clamp(width, MinWidth * textScale, MaxWidth * textScale);
+
+        internal static double ClampHeight(double height, double workAreaHeight, double textScale = 1)
         {
-            if (double.IsNaN(width)) return DefaultWidth;
-            return Clamp(width, MinWidth, MaxWidth);
-        }
-
-        internal static double ClampHeight(double height, double workAreaHeight)
-        {
-            double max = MaxHeightFor(workAreaHeight);
-            if (double.IsNaN(height)) return Math.Min(DefaultHeight, max);
-            return Clamp(height, MinHeight, max);
-        }
-
-        /// <summary>Starting height: the preferred one, shrunk if the screen is short.</summary>
-        internal static double DefaultHeightFor(double workAreaHeight)
-            => Math.Min(DefaultHeight, MaxHeightFor(workAreaHeight));
-
-        /// <summary>
-        /// How tall the pane may grow. It sizes itself to its expanded sections; past this
-        /// it scrolls. A height the user dragged to (<paramref name="savedHeight"/> &gt; 0)
-        /// is their own cap; otherwise the whole usable work area, so expanding a section
-        /// is not cut short by an arbitrary default.
-        /// </summary>
-        internal static double HeightCap(double savedHeight, double workAreaHeight)
-            => savedHeight > 0 ? ClampHeight(savedHeight, workAreaHeight) : MaxHeightFor(workAreaHeight);
-
-        /// <summary>
-        /// Tallest the pane may be on this screen. Never returns less than
-        /// <see cref="MinHeight"/>, so a degenerate work area still yields a usable pane.
-        /// </summary>
-        private static double MaxHeightFor(double workAreaHeight)
-        {
-            if (double.IsNaN(workAreaHeight)) return DefaultHeight;
-            return Math.Max(MinHeight, workAreaHeight - WorkAreaMargin);
+            // Never below MinHeight, so a degenerate work area still yields a usable panel.
+            double max = double.IsNaN(workAreaHeight)
+                ? DefaultHeight * textScale
+                : Math.Max(MinHeight, workAreaHeight - WorkAreaMargin);
+            if (double.IsNaN(height)) height = DefaultHeight * textScale;
+            return Clamp(height, Math.Min(MinHeight * textScale, max), max);
         }
 
         // .NET Framework 4.8 has no Math.Clamp.
-        private static double Clamp(double v, double lo, double hi)
-            => v < lo ? lo : v > hi ? hi : v;
+        private static double Clamp(double v, double lo, double hi) => v < lo ? lo : v > hi ? hi : v;
     }
 }

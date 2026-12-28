@@ -36,24 +36,27 @@ namespace QuickLook.Plugin.AudioViewer.Settings
         }
 
         /// <summary>
-        /// Remembered size of the resizable settings popup. Always re-clamped through
-        /// <see cref="SettingsPaneMetrics"/> on load: the stored value may have come from
-        /// a larger monitor than the one currently in use.
+        /// Remembered size of the settings panel, at 100 % text size. Always re-clamped through
+        /// <see cref="SettingsPaneMetrics"/> on use: it may come from a larger monitor. (New keys:
+        /// SettingsPaneWidth/Height, used up to 1.7, described a narrow accordion.)
         /// </summary>
-        public static int SettingsPaneWidth
+        public static int SettingsPanelWidth
         {
-            get => SettingHelper.Get("SettingsPaneWidth", (int)SettingsPaneMetrics.DefaultWidth, Domain);
-            set => SettingHelper.Set("SettingsPaneWidth", value, Domain);
+            get => SettingHelper.Get("SettingsPanelWidth", (int)SettingsPaneMetrics.DefaultWidth, Domain);
+            set => SettingHelper.Set("SettingsPanelWidth", value, Domain);
         }
 
-        /// <summary>
-        /// The popup's height follows its expanded sections; this is the cap the user
-        /// dragged it to, past which it scrolls. 0 = never dragged, cap at the screen.
-        /// </summary>
-        public static int SettingsPaneHeight
+        public static int SettingsPanelHeight
         {
-            get => SettingHelper.Get("SettingsPaneHeight", 0, Domain);
-            set => SettingHelper.Set("SettingsPaneHeight", value, Domain);
+            get => SettingHelper.Get("SettingsPanelHeight", (int)SettingsPaneMetrics.DefaultHeight, Domain);
+            set => SettingHelper.Set("SettingsPanelHeight", value, Domain);
+        }
+
+        /// <summary>Index of the settings category last shown.</summary>
+        public static int SettingsPage
+        {
+            get => SettingHelper.Get("SettingsPage", 0, Domain);
+            set => SettingHelper.Set("SettingsPage", value, Domain);
         }
 
         // Enum settings are stored as their string name: SettingHelper round-trips
@@ -297,6 +300,13 @@ namespace QuickLook.Plugin.AudioViewer.Settings
         {
             get => ParseEnum("ThemeMode", ThemeMode.FollowHost);
             set => SettingHelper.Set("ThemeMode", value.ToString(), Domain);
+        }
+
+        /// <summary>What plays while the waveform or spectrogram is being computed.</summary>
+        public static LoadingAnimation LoadingAnimation
+        {
+            get => ParseEnum("LoadingAnimation", LoadingAnimation.Horizon);
+            set => SettingHelper.Set("LoadingAnimation", value.ToString(), Domain);
         }
 
         /// <summary>

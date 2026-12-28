@@ -157,6 +157,48 @@ namespace QuickLook.Plugin.AudioViewer.Settings
         /// <summary>Invert only in light mode, so light-based maps suit a light background.</summary>
         AutoLight
     }
+
+    /// <summary>What plays over a pane while it is being computed.</summary>
+    /// <remarks>
+    /// Appended, never reordered (the combo casts SelectedIndex). Everything after Random is
+    /// an animation Random may pick.
+    /// </remarks>
+    public enum LoadingAnimation
+    {
+        /// <summary>Plain status text only.</summary>
+        Off,
+        /// <summary>A different one each time.</summary>
+        Random,
+        /// <summary>A light beam leaves the waveform behind it.</summary>
+        Scanner,
+        Pulse,
+        Shimmer,
+        Stardust,
+        Lissajous,
+        TapeReels,
+        Seismograph,
+        FallingBlocks,
+        CatOnTheLine,
+        MicCheck,
+
+        // From here on: animations that turn into the finished spectrogram, in its colours
+        // (LoadingArt.HasTransition compares against Stretch).
+        Stretch,
+        /// <summary>A line splits into bands that widen into the spectrogram.</summary>
+        Prism,
+        FocusPull,
+        Ridgelines,
+        Embers,
+
+        // From here on: quiet ones, on the theme's background (LoadingArt.IsQuiet compares
+        // against Horizon).
+        /// <summary>A thin line grows across, then fades into the spectrogram (default).</summary>
+        Horizon,
+        SoftFocus,
+        LowHills,
+        SettlingDust
+    }
+
     /// <summary>How the time axis zooms.</summary>
     /// <remarks>
     /// Members are appended, never reordered: the settings combo casts its SelectedIndex

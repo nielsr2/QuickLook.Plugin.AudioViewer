@@ -42,7 +42,10 @@ Every user setting follows the same four steps:
    private `ParseEnum` helper, because `SettingHelper` round-trips through
    `Convert.ChangeType`. A `Color` cannot round-trip at all — store hex text
    (see `WaveColorHex`). Never store `null`; `Set` throws on it.
-3. Control in `AudioViewerControl.xaml`, in the matching settings section.
+3. Control in `AudioViewerControl.xaml`, on the matching page of `SettingsTabs`: a `Row` with a
+   header, or a `CheckBox`, plus `AutomationProperties.Name`. Styles live in
+   `Settings/SettingsStyles.xaml`. `SettingsPanelTests` fails if a label is cut off at the
+   minimum width or a tooltip exceeds 60 characters (`SETTINGS_SHEET=<folder>` saves pictures).
 4. Init under the `_initializingSettings` guard, plus a `_Changed` handler that
    early-returns on that guard and calls whatever re-render is needed.
 
@@ -104,9 +107,29 @@ be linked from `README.md` — the link would be dead for anyone cloning the rep
   turns off directional navigation, and every main-pane control is
   `Focusable="False"`. A new control outside the settings popup needs the same
   attribute.
+- **`LoadingOverlay` hooks a static event** (`CompositionTarget.Rendering`), so every path that
+  ends a load must reach `UpdateLoading()` or `Loading.Stop()`; `Unload()` does the latter. A
+  new animation goes at the end of `LoadingAnimation`, plus a case in `LoadingArt` and an item
+  in the settings combo. `LOADING_SHEET=<png path>` makes the tests save pictures of all.
+  Members from `Stretch` on have a transition (`LoadingTransitions.cs`): they draw no
+  spectrogram, only cut holes in their backdrop over the real one. `UpdateLoading()` must not
+  stop an overlay that `IsFinishing`. From `Horizon` on they are quiet (`LoadingQuiet.cs`): on
+  the theme's background, moved by progress and never by time, in a colormap tint of fixed
+  visibility. The user found the louder ones distracting; keep the default calm.
+- **Ogg is only a container.** `.ogg`, `.oga` and `.opus` are routed by content
+  (`OggOpusReader.IsOpus`), not by extension. `OggOpusReader` parses the pages itself, and
+  its seeks decode 500 ms of pre-roll: the RFC's 80 ms left visible differences between a
+  deep-zoom tile and the overview.
 - **Hover "Level" is not dBFS.** It is the raw modulus of a windowed FFT bin,
   unnormalised and with no reference, so it is a relative figure — and it is not
   clamped to the contrast floor, so it can read far below it.
+- **QuickLook's app-wide WPF-UI styles reach the plugin's controls**, including the parts inside
+  our own templates, and a bare test window does not have them. Give every inner control a style or
+  `Style="{x:Null}"`. `SettingsPanelTests` loads those styles.
+- **The plot must not change size while loading.** Rulers, colorbar, scale badges and the
+  horizontal scrollbar are `Hidden`, never `Collapsed`, when unused. `ConstantSizeTests` checks it.
+- **The settings panel's shadow is a separate element.** A WPF `Effect` renders everything inside
+  it through a bitmap, so on the panel itself it blurs the text.
 - **`ContextObject` outlives the preview.** The theme `PropertyChanged`
   subscription must be removed in `Unload()`, or the control and its FFT frames
   are rooted for the host's lifetime.

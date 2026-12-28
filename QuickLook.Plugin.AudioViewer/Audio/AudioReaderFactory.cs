@@ -27,17 +27,24 @@ namespace QuickLook.Plugin.AudioViewer.Audio
                         return new Mp3FileReader(path);
                     case ".aif":
                     case ".aiff":
+                    case ".aifc":
                         // NAudio's AiffFileReader handles plain PCM AIFF but throws on
                         // AIFF-C (e.g. "fl32" float) — and leaks its file handle when it
                         // does. Route AIFC to our own reader by peeking the FORM type.
                         return IsAifc(path) ? (WaveStream)new AiffReader(path) : new AiffFileReader(path);
                     case ".ogg":
                     case ".oga":
-                        return new VorbisWaveReader(path);
+                    case ".opus":
+                        // Ogg is only the container: .ogg/.oga can hold Opus as well as Vorbis.
+                        return OggOpusReader.IsOpus(path)
+                            ? (WaveStream)new OggOpusReader(path) : OpenVorbis(path);
                     case ".flac":
                     case ".m4a":
+                    case ".m4b":
                     case ".aac":
                     case ".wma":
+                    case ".mp2":
+                    case ".amr":
                         return new MediaFoundationReader(path);
                     default:
                         throw new AudioFormatException($"Unsupported audio format: {ext}");
@@ -51,6 +58,22 @@ namespace QuickLook.Plugin.AudioViewer.Audio
             {
                 throw new AudioFormatException(
                     $"Could not open audio file (unsupported or corrupt): {Path.GetFileName(path)}", ex);
+            }
+        }
+
+        // VorbisWaveReader(path) leaks its file handle when the file is not Vorbis, which
+        // would keep it locked, so the stream is opened (and on failure closed) here.
+        private static WaveStream OpenVorbis(string path)
+        {
+            var fs = File.OpenRead(path);
+            try
+            {
+                return new VorbisWaveReader(fs, closeOnDispose: true);
+            }
+            catch
+            {
+                fs.Dispose();
+                throw;
             }
         }
 

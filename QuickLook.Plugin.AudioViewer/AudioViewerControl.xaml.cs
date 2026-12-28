@@ -80,7 +80,10 @@ namespace QuickLook.Plugin.AudioViewer
         private ChannelSelection _channelSelection = ChannelSelection.Mix;
         private ChannelSelection _spectrogramChannelSelection = ChannelSelection.Mix;
 
-        private bool _initializingSettings;
+        // True from the start: InitializeComponent already raises change events (a slider's Value
+        // is coerced as its Minimum/Maximum are set), which used to overwrite the saved Contrast
+        // and Gamma on every open. InitSettingsControls clears it.
+        private bool _initializingSettings = true;
         private int _renderGeneration;
         // Set while Tick() writes SeekSlider.Value programmatically, so the resulting
         // ValueChanged (used for track-click/keyboard seeking) doesn't feed back as a seek.
@@ -186,6 +189,9 @@ namespace QuickLook.Plugin.AudioViewer
             if (_context != null) _context.PropertyChanged += OnContextPropertyChanged;
             AutoPlayCheck.IsChecked = PluginSettings.AutoPlay;
             InitSettingsControls();
+            // These two take their final size now, not once the file is open (see ViewPaneGrid).
+            UpdateScaleBadges(false);
+            if (PluginSettings.Layout == LayoutMode.Stacked) SpectrogramButton.Visibility = Visibility.Collapsed;
             Waveform.SeekRequested += OnWaveformSeek; // click/drag on the waveform seeks
             Notes.NotesChanged += OnNotesChanged;      // overlay draw/edit/delete -> refresh export buttons
             Loaded += OnLoaded;
@@ -210,6 +216,8 @@ namespace QuickLook.Plugin.AudioViewer
 
             var axisText = ThemePalette.AxisText(_isDark);
             var axisLine = ThemePalette.AxisLine(_isDark);
+            Loading.SetTheme(ThemePalette.ResolveWaveColor(PluginSettings.WaveColorHex, _isDark),
+                ThemePalette.WaveformBackground(_isDark), axisLine, axisText);
             FreqRuler.SetTheme(axisText, axisLine);
             TimeAxis.SetTheme(axisText, axisLine);
             Colorbar.SetTheme(axisText);
@@ -364,10 +372,12 @@ namespace QuickLook.Plugin.AudioViewer
             ReverseCombo.SelectedIndex = (int)PluginSettings.ReverseMode;
             ThemeCombo.SelectedIndex = (int)PluginSettings.ThemeMode;
             InitWaveColorCombo();
-            GammaSlider.Value = PluginSettings.Gamma;
+            LoadingCombo.SelectedIndex = (int)PluginSettings.LoadingAnimation;
+            GammaSlider.Value = _gamma = PluginSettings.Gamma;
             FftCombo.SelectedIndex = Math.Max(0, Array.IndexOf(FftSizes, PluginSettings.FftSize));
             MaxFreqCombo.SelectedIndex = Math.Max(0, Array.IndexOf(MaxFreqs, PluginSettings.MaxFrequencyHz));
-            ContrastSlider.Value = PluginSettings.DbFloor;
+            ContrastSlider.Value = _dbFloor = PluginSettings.DbFloor;
+            SettingsTabs.SelectedIndex = Math.Max(0, Math.Min(SettingsTabs.Items.Count - 1, PluginSettings.SettingsPage));
             ApplySettingsPaneSize();
             _initializingSettings = false;
         }
@@ -386,25 +396,9 @@ namespace QuickLook.Plugin.AudioViewer
             var palette = ThemePalette.WavePalette;
             for (int i = 0; i < palette.Length; i++)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal };
-                row.Children.Add(new System.Windows.Shapes.Rectangle
-                {
-                    Width = 12,
-                    Height = 12,
-                    RadiusX = 2,
-                    RadiusY = 2,
-                    Margin = new Thickness(0, 0, 6, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    // "Theme default" has no hex, so its swatch shows the current theme's blue.
-                    Fill = new System.Windows.Media.SolidColorBrush(
-                        ThemePalette.ResolveWaveColor(palette[i].Hex, _isDark))
-                });
-                row.Children.Add(new TextBlock
-                {
-                    Text = palette[i].Name,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                WaveColorCombo.Items.Add(new ComboBoxItem { Content = row });
+                // "Theme default" has no hex, so its swatch shows the current theme's blue.
+                WaveColorCombo.Items.Add(new WaveColorItem(palette[i].Name,
+                    LoadingArt.Solid(ThemePalette.ResolveWaveColor(palette[i].Hex, _isDark))));
 
                 if (string.Equals(palette[i].Hex ?? string.Empty, current, StringComparison.OrdinalIgnoreCase))
                     selected = i;
@@ -457,37 +451,65 @@ namespace QuickLook.Plugin.AudioViewer
         /// </summary>
         private void ApplySettingsPaneSize()
         {
-            SettingsPanel.Width = SettingsPaneMetrics.ClampWidth(PluginSettings.SettingsPaneWidth);
-            SettingsPanel.Height = double.NaN;   // auto: shrink and grow with the sections
-            SettingsPanel.MaxHeight = SettingsPaneMetrics.HeightCap(
-                PluginSettings.SettingsPaneHeight, SystemParameters.WorkArea.Height);
+            double text = SettingsTextScale;
+            SettingsPanel.Width = SettingsPaneMetrics.ClampWidth(PluginSettings.SettingsPanelWidth * text, text);
+            SettingsPanel.Height = SettingsPaneMetrics.ClampHeight(
+                PluginSettings.SettingsPanelHeight * text, WorkAreaHeight(), text);
         }
 
-        // Set by a vertical grip drag, so a width-only drag does not turn the screen-sized
-        // default cap into a remembered one.
-        private bool _paneHeightDragged;
+        /// <summary>Windows' "Text size" setting, 1 at 100 %. Display scaling is separate, and WPF's own.</summary>
+        private static double SettingsTextScale => Math.Max(1, SystemFonts.MessageFontSize / 12);
+
+        /// <summary>
+        /// Usable height, in DIPs, of the monitor the preview is on; SystemParameters.WorkArea
+        /// only knows the main one.
+        /// </summary>
+        private double WorkAreaHeight()
+        {
+            if (!(PresentationSource.FromVisual(this) is HwndSource source)) return SystemParameters.WorkArea.Height;
+            return System.Windows.Forms.Screen.FromHandle(source.Handle).WorkingArea.Height
+                / System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleY;
+        }
 
         private void SettingsResizeGrip_DragDelta(object sender, DragDeltaEventArgs e)
         {
-            SettingsPanel.Width =
-                SettingsPaneMetrics.ClampWidth(SettingsPanel.Width + e.HorizontalChange);
-            if (e.VerticalChange == 0) return;
-            // The height is auto, so dragging sets the cap: from what is on screen now, so
-            // dragging up starts shrinking straight away even when the cap is far above it.
-            _paneHeightDragged = true;
-            SettingsPanel.MaxHeight =
-                SettingsPaneMetrics.ClampHeight(SettingsPanel.ActualHeight + e.VerticalChange,
-                                                SystemParameters.WorkArea.Height);
+            double text = SettingsTextScale;
+            SettingsPanel.Width = SettingsPaneMetrics.ClampWidth(SettingsPanel.Width + e.HorizontalChange, text);
+            SettingsPanel.Height = SettingsPaneMetrics.ClampHeight(
+                SettingsPanel.Height + e.VerticalChange, WorkAreaHeight(), text);
         }
 
         private void SettingsResizeGrip_DragCompleted(object sender, DragCompletedEventArgs e)
         {
             // Persist once at the end of the drag, not per delta: SettingHelper rewrites
-            // the whole XML document on every Set.
-            PluginSettings.SettingsPaneWidth = (int)Math.Round(SettingsPanel.Width);
-            if (_paneHeightDragged)
-                PluginSettings.SettingsPaneHeight = (int)Math.Round(SettingsPanel.MaxHeight);
-            _paneHeightDragged = false;
+            // the whole XML document on every Set. Stored at 100 % text size.
+            PluginSettings.SettingsPanelWidth = (int)Math.Round(SettingsPanel.Width / SettingsTextScale);
+            PluginSettings.SettingsPanelHeight = (int)Math.Round(SettingsPanel.Height / SettingsTextScale);
+        }
+
+        private void SettingsTabs_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            // SelectionChanged bubbles, so every combo on the pages arrives here too.
+            if (_initializingSettings || e.OriginalSource != SettingsTabs || SettingsTabs.SelectedIndex < 0) return;
+            PluginSettings.SettingsPage = SettingsTabs.SelectedIndex;
+            (SettingsTabs.Template?.FindName("PageScroll", SettingsTabs) as ScrollViewer)?.ScrollToTop();
+        }
+
+        private void SettingsPopup_Opened(object sender, EventArgs e)
+        {
+            ApplySettingsPaneSize(); // the preview may have moved to another monitor
+            // Only when we already have the keyboard; otherwise it stays with Explorer.
+            if (Window.GetWindow(this)?.IsActive == true)
+                (SettingsTabs.SelectedItem as TabItem)?.Focus();
+        }
+
+        private void SettingsPanel_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            // An open dropdown takes Escape for itself.
+            if (e.Key != Key.Escape || (Keyboard.FocusedElement is ComboBoxItem)
+                || (Keyboard.FocusedElement as ComboBox)?.IsDropDownOpen == true) return;
+            SettingsButton.IsChecked = false;
+            e.Handled = true;
         }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -537,8 +559,8 @@ namespace QuickLook.Plugin.AudioViewer
                 // Keep the status line up while the background waveform scan runs (Phase 2 clears
                 // it). The exact text is also the guard Phase 2 checks before collapsing, so it
                 // doesn't stomp the Stacked spectrogram path.
-                StatusText.Text = "Analyzing waveform…";
-                StatusText.Visibility = Visibility.Visible;
+                _waveLoading = true;
+                ShowLoadingStatus("Analyzing waveform…");
                 InitChannelCombo(playbackStream.WaveFormat.Channels);
 
                 // Many-channel files (>2ch) open showing just the waveform lane stack, regardless
@@ -610,7 +632,7 @@ namespace QuickLook.Plugin.AudioViewer
                     bool waveformFinalized = false;
                     await Task.Run(() =>
                     {
-                        using (var scan = AudioReaderFactory.Create(_path))
+                        using (var scan = _waveProgress = new ProgressStream(AudioReaderFactory.Create(_path)))
                             result = WaveformData.Compute(
                                 scan,
                                 WaveformColumns(scan.TotalTime.TotalSeconds),
@@ -619,12 +641,14 @@ namespace QuickLook.Plugin.AudioViewer
                                     // Runs on the scan thread — all UI access via the dispatcher only.
                                     if (snapshotPending) return;
                                     snapshotPending = true;
+                                    double scanned = scan.Fraction;
                                     Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
                                     {
                                         snapshotPending = false;
                                         if (waveformFinalized) return; // final already shown; never regress
                                         if (_unloaded) return;         // unloaded mid-scan; don't touch UI
                                         _waveformData = snapshot;
+                                        Loading.SetWaveform(snapshot, scanned);
                                         RefreshWaveformForMode();
                                     }));
                                 },
@@ -634,6 +658,7 @@ namespace QuickLook.Plugin.AudioViewer
                     if (_unloaded || token.IsCancellationRequested) return;
                     waveformFinalized = true;
                     _waveformData = result;
+                    Loading.SetWaveform(result, 1);
                     RefreshWaveformForMode();
                     ApplyAutoFit();   // once, on the complete scan — see ApplyAutoFit
                     // Only collapse the status line if it still shows our Phase-1 message — the
@@ -649,6 +674,11 @@ namespace QuickLook.Plugin.AudioViewer
                         StatusText.Text = "Waveform unavailable: " + ex.Message;
                         StatusText.Visibility = Visibility.Visible;
                     }
+                }
+                finally
+                {
+                    _waveLoading = false;
+                    UpdateLoading();
                 }
             }
             catch (OperationCanceledException)
@@ -669,8 +699,64 @@ namespace QuickLook.Plugin.AudioViewer
             }
         }
 
+        // What is still being computed. The overlay covers whichever view is showing.
+        private bool _waveLoading;
+        private int _specComputes;           // an FFT-size change can overlap a running one
+        private bool _specRenderPending;     // computed, first image not on screen yet
+        private volatile ProgressStream _waveProgress;
+        private volatile ProgressStream _specProgress;
+
+        /// <summary>Start or stop the loading animation to match the visible view. UI thread.</summary>
+        /// <param name="viewChanged">Another view is showing now, so a transition has nothing to end in.</param>
+        private void UpdateLoading(bool viewChanged = false)
+        {
+            bool spectrogram = _showingSpectrogram;
+            bool loading = spectrogram ? _specComputes > 0 || _specRenderPending : _waveLoading;
+            if (_unloaded || !loading)
+            {
+                if (_unloaded || viewChanged || !Loading.IsFinishing) Loading.Stop();
+                return;
+            }
+            UpdateLoadingColormap();
+            Loading.TopFraction = _specTopFraction;
+            Loading.Start(PluginSettings.LoadingAnimation,
+                () => (spectrogram ? _specProgress : _waveProgress)?.Fraction ?? 0);
+        }
+
+        private void UpdateLoadingColormap() => Loading.SetColormap(PluginSettings.Colormap,
+            ThemePalette.ResolveReverse(PluginSettings.ReverseMode, _isDark));
+
+        /// <summary>The new image is on screen: let the animation turn into it.</summary>
+        private void FinishLoading(System.Windows.Media.Imaging.BitmapSource image)
+        {
+            if (_showingSpectrogram && _specComputes == 0)
+            {
+                double width = Math.Max(1, Timeline.ActualWidth), left = ViewScroll.HorizontalOffset;
+                Loading.Finish(image, left / width, (left + ViewScroll.ViewportWidth) / width);
+            }
+            UpdateLoading();
+        }
+
+        /// <summary>The plain status line, unless the animation is on: that brings its own caption.</summary>
+        private void ShowLoadingStatus(string text)
+        {
+            StatusText.Text = text;
+            StatusText.Visibility = PluginSettings.LoadingAnimation == LoadingAnimation.Off
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void LoadingCombo_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_initializingSettings || LoadingCombo.SelectedIndex < 0) return;
+            PluginSettings.LoadingAnimation = (LoadingAnimation)LoadingCombo.SelectedIndex;
+            if (_waveLoading || _specComputes > 0) ShowLoadingStatus(StatusText.Text); // caption moves with the choice
+            UpdateLoading();
+        }
+
         private void ShowError(string message)
         {
+            _waveLoading = false;
+            Loading.Stop();
             StatusText.Text = message;
             StatusText.Visibility = Visibility.Visible;
             PlayPauseButton.IsEnabled = false;
@@ -817,6 +903,7 @@ namespace QuickLook.Plugin.AudioViewer
         // Explorer, and focusing then would re-activate this window and steal the keyboard.
         private void SettingsPopup_Closed(object sender, EventArgs e)
         {
+            SaveSliders();
             if (Window.GetWindow(this)?.IsActive == true) Focus();
         }
 
@@ -1132,15 +1219,15 @@ namespace QuickLook.Plugin.AudioViewer
             switch (mode)
             {
                 case TimeZoomMode.Fixed:
-                    TimeZoomHint.Text = "The timeline keeps a fixed ~80 px/s scale and only pans, as before zoom existed.";
+                    TimeZoomHint.Text = "The timeline keeps one scale and only scrolls.";
                     break;
                 case TimeZoomMode.Overview:
-                    TimeZoomHint.Text = "Ctrl + wheel zooms between the whole track and the detail computed on load. " +
-                                        "Ctrl+0 or double-click the time axis fits.";
+                    TimeZoomHint.Text = "Ctrl + wheel zooms, up to the detail loaded with the file. " +
+                                        "Ctrl+0 shows the whole track again.";
                     break;
                 default:
-                    TimeZoomHint.Text = "Ctrl + wheel zooms past the loaded detail; the visible part is re-read and " +
-                                        "redrawn. Ctrl+0 or double-click the time axis fits.";
+                    TimeZoomHint.Text = "Ctrl + wheel zooms far in, redrawing the visible part in full detail. " +
+                                        "Ctrl+0 shows the whole track again.";
                     break;
             }
         }
@@ -1222,15 +1309,14 @@ namespace QuickLook.Plugin.AudioViewer
             e.Handled = true;
         }
 
-        private void UpdateScaleBadges()
+        private void UpdateScaleBadges(bool visible)
         {
             // Prefixed because both can read "LIN"; the bare names stay in ScaleBadge.
             FreqScaleBadge.Text = "Hz " + ScaleBadge.Short(PluginSettings.FreqScale);
             FreqScaleBadge.ToolTip = $"Frequency scale: {ComboText(FreqCombo)} (click to change)";
             AmpScaleBadge.Text = "Amp " + ScaleBadge.Short(PluginSettings.AmpScale);
             AmpScaleBadge.ToolTip = $"Amplitude scale: {ComboText(AmpCombo)} (click to change)";
-            FreqScaleBadge.Visibility = Visibility.Visible;
-            AmpScaleBadge.Visibility = Visibility.Visible;
+            FreqScaleBadge.Visibility = AmpScaleBadge.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
         }
 
         private static string ComboText(ComboBox combo) =>
@@ -1279,8 +1365,34 @@ namespace QuickLook.Plugin.AudioViewer
         private void GammaSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_initializingSettings) return;
-            PluginSettings.Gamma = e.NewValue;
+            _gamma = Math.Round(e.NewValue, 2);
+            SaveSlidersSoon();
             RenderSpectrogram();
+        }
+
+        // The sliders apply at once but are saved when they settle: every Set rewrites the
+        // settings file, and a drag raises dozens of changes.
+        private double _gamma = 1;
+        private int _dbFloor = -90;
+        private DispatcherTimer _sliderSaveTimer;
+
+        private void SaveSlidersSoon()
+        {
+            if (_sliderSaveTimer == null)
+            {
+                _sliderSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                _sliderSaveTimer.Tick += (s, a) => SaveSliders();
+            }
+            _sliderSaveTimer.Stop();
+            _sliderSaveTimer.Start();
+        }
+
+        private void SaveSliders()
+        {
+            if (_sliderSaveTimer?.IsEnabled != true) return; // nothing waiting
+            _sliderSaveTimer.Stop();
+            if (PluginSettings.Gamma != _gamma) PluginSettings.Gamma = _gamma;
+            if (PluginSettings.DbFloor != _dbFloor) PluginSettings.DbFloor = _dbFloor;
         }
 
         private void FftCombo_Changed(object sender, SelectionChangedEventArgs e)
@@ -1300,7 +1412,8 @@ namespace QuickLook.Plugin.AudioViewer
         private void ContrastSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_initializingSettings) return;
-            PluginSettings.DbFloor = (int)Math.Round(e.NewValue);
+            _dbFloor = (int)Math.Round(e.NewValue);
+            SaveSlidersSoon();
             RenderSpectrogram();
         }
 
@@ -1392,6 +1505,7 @@ namespace QuickLook.Plugin.AudioViewer
             SpectrogramButton.Content = _showingSpectrogram ? "◂ Waveform" : "Spectrogram ▸";
             UpdateSpectrogramPlayheadVisibility();
             RefreshAxes();
+            UpdateLoading(viewChanged: true);
         }
 
         /// <summary>Arrange the waveform/spectrogram panes for the given layout mode.</summary>
@@ -1423,6 +1537,7 @@ namespace QuickLook.Plugin.AudioViewer
             UpdateSpectrogramPlayheadVisibility();
             RefreshAxes();
             RefreshAmplitudeRuler();   // the waveform band moved
+            UpdateLoading(viewChanged: true);
         }
 
         /// <summary>Ensure linear STFT frames are cached (recomputing on FFT-size change), then render.</summary>
@@ -1440,9 +1555,11 @@ namespace QuickLook.Plugin.AudioViewer
             {
                 ClearSpectrogramDetail();   // computed from the old FFT size / channel
                 var token = _cts.Token;
-                StatusText.Text = "Generating spectrogram…";
-                StatusText.Visibility = Visibility.Visible;
+                ShowLoadingStatus(LoadingOverlay.Caption);
                 SpectrogramButton.IsEnabled = false;
+                _specComputes++;
+                _specProgress = null;
+                UpdateLoading();
 
                 float[][] frames = null;
                 int sr = 44100;
@@ -1451,7 +1568,7 @@ namespace QuickLook.Plugin.AudioViewer
                 {
                     await Task.Run(() =>
                     {
-                        using (var stream = AudioReaderFactory.Create(_path))
+                        using (var stream = _specProgress = new ProgressStream(AudioReaderFactory.Create(_path)))
                         {
                             sr = stream.WaveFormat.SampleRate;
                             // Choose a hop that spreads ~TimelineColumns frames across the
@@ -1471,6 +1588,7 @@ namespace QuickLook.Plugin.AudioViewer
                                 fftSize, hop, MaxTimelineColumns + 16, out capped, token);
                         }
                     }, token);
+                    _specComputes--;
                 }
                 catch (OperationCanceledException)
                 {
@@ -1478,7 +1596,9 @@ namespace QuickLook.Plugin.AudioViewer
                 }
                 catch (Exception ex)
                 {
+                    _specComputes--;
                     if (_unloaded) return;
+                    UpdateLoading();
                     StatusText.Text = "Could not build spectrogram. " + ex.Message;
                     StatusText.Visibility = Visibility.Visible;
                     SpectrogramButton.IsEnabled = true;
@@ -1487,6 +1607,7 @@ namespace QuickLook.Plugin.AudioViewer
 
                 if (_unloaded || token.IsCancellationRequested) return;
 
+                _specRenderPending = true; // keeps the animation up until RenderSpectrogram is done
                 _spectrogramFrames = frames;
                 _spectrogramSampleRate = sr;
                 _spectrogramFftSize = fftSize;
@@ -1514,6 +1635,7 @@ namespace QuickLook.Plugin.AudioViewer
         /// <summary>Colorize the cached frames with the current display settings (no FFT).</summary>
         private async void RenderSpectrogram()
         {
+            UpdateLoadingColormap(); // may have changed mid-load
             var frames = _spectrogramFrames;
             if (frames == null) return;
 
@@ -1522,6 +1644,8 @@ namespace QuickLook.Plugin.AudioViewer
             if (frames.Length == 0)
             {
                 _spectrogramBuilt = false;
+                _specRenderPending = false;
+                UpdateLoading();
                 SpectrogramImage.Source = null;
                 UpdateSpectrogramPlayheadVisibility();
                 StatusText.Text = $"File too short for a spectrogram at FFT size {PluginSettings.FftSize}. " +
@@ -1547,6 +1671,8 @@ namespace QuickLook.Plugin.AudioViewer
 
                 SpectrogramImage.Source = bmp;
                 _spectrogramBuilt = true;
+                _specRenderPending = false;
+                FinishLoading(bmp);
                 _lastLevels = levels;
                 StatusText.Visibility = Visibility.Collapsed; // whole file is rendered; no truncation note
                 UpdateSpectrogramPlayheadVisibility();
@@ -1561,6 +1687,8 @@ namespace QuickLook.Plugin.AudioViewer
                 // async void on the UI thread: an unobserved throw here (e.g. an allocation
                 // failure on a very wide bitmap) could tear down the QuickLook host. Contain it.
                 if (_unloaded || gen != _renderGeneration) return;
+                _specRenderPending = false;
+                UpdateLoading();
                 StatusText.Text = "Could not render spectrogram. " + ex.Message;
                 StatusText.Visibility = Visibility.Visible;
             }
@@ -1577,8 +1705,8 @@ namespace QuickLook.Plugin.AudioViewer
             AmplitudeScale = PluginSettings.AmpScale,
             Colormap = PluginSettings.Colormap,
             ReverseColormap = ThemePalette.ResolveReverse(PluginSettings.ReverseMode, _isDark),
-            Gamma = PluginSettings.Gamma,
-            DbFloor = PluginSettings.DbFloor,
+            Gamma = _gamma,
+            DbFloor = _dbFloor,
             MaxFrequencyHz = PluginSettings.MaxFrequencyHz,
             Ceiling = ceiling
         };
@@ -1710,7 +1838,8 @@ namespace QuickLook.Plugin.AudioViewer
             HScroll.Maximum = scrollable;
             HScroll.ViewportSize = ViewScroll.ViewportWidth;
             HScroll.Value = ViewScroll.HorizontalOffset;
-            HScroll.Visibility = scrollable > 0 ? Visibility.Visible : Visibility.Collapsed;
+            // Fitted, the extent can exceed the viewport for a moment while a resize settles.
+            HScroll.Visibility = scrollable > 0 && !_zoomFit ? Visibility.Visible : Visibility.Hidden;
 
             // Covers zoom (extent), pan (offset) and resize (viewport) alike.
             ScheduleDetail();
@@ -1949,10 +2078,9 @@ namespace QuickLook.Plugin.AudioViewer
                         && SpectrogramImage.Visibility == Visibility.Visible;
             if (!show)
             {
-                FreqRuler.Visibility = Visibility.Collapsed;
-                Colorbar.Visibility = Visibility.Collapsed;
-                FreqScaleBadge.Visibility = Visibility.Collapsed;
-                AmpScaleBadge.Visibility = Visibility.Collapsed;
+                FreqRuler.Visibility = Visibility.Hidden;
+                Colorbar.Visibility = Visibility.Hidden;
+                UpdateScaleBadges(false);
                 RefreshNotes(); // keep the overlay/toolbar in step (hidden while the spectrogram is off)
                 return;
             }
@@ -1962,10 +2090,10 @@ namespace QuickLook.Plugin.AudioViewer
             double fMax = FrequencyScaleMapper.EffectiveFMax(_spectrogramSampleRate, PluginSettings.MaxFrequencyHz);
             FreqRuler.Configure(scale, fMin, fMax, _specTopFraction);
             Colorbar.Configure(PluginSettings.Colormap, _lastLevels, _specTopFraction,
-                ThemePalette.ResolveReverse(PluginSettings.ReverseMode, _isDark), PluginSettings.Gamma);
+                ThemePalette.ResolveReverse(PluginSettings.ReverseMode, _isDark), _gamma);
             FreqRuler.Visibility = Visibility.Visible;
             Colorbar.Visibility = Visibility.Visible;
-            UpdateScaleBadges();
+            UpdateScaleBadges(true);
             RefreshNotes(); // re-align the note overlay on the same scale/fMin/fMax
         }
 
@@ -2266,6 +2394,8 @@ namespace QuickLook.Plugin.AudioViewer
             string format = ext;
             if (stream is AiffReader ar)
                 format = "AIFF-C (" + ar.Compression + ")";
+            var opus = stream as OggOpusReader;
+            if (opus != null) format = "Opus (Ogg)";
 
             string channels = wf.Channels == 1 ? "1 (Mono)"
                 : wf.Channels == 2 ? "2 (Stereo)" : wf.Channels.ToString();
@@ -2281,6 +2411,9 @@ namespace QuickLook.Plugin.AudioViewer
             L("Decoder", stream.GetType().Name);
             L("Duration", stream.TotalTime.ToString(@"hh\:mm\:ss\.fff"));
             L("Sample rate", wf.SampleRate.ToString("N0") + " Hz");
+            // Opus always decodes at 48 kHz; say so when the original was something else.
+            if (opus != null && opus.InputSampleRate > 0 && opus.InputSampleRate != wf.SampleRate)
+                L("Source rate", opus.InputSampleRate.ToString("N0") + " Hz (before encoding)");
             L("Channels", channels);
             L("Bit depth", wf.BitsPerSample + "-bit");
             L("Encoding", wf.Encoding.ToString());
@@ -2300,7 +2433,9 @@ namespace QuickLook.Plugin.AudioViewer
 
         public void Unload()
         {
+            SaveSliders();
             _unloaded = true;   // stop every in-flight async continuation from touching the control
+            Loading.Stop();     // unhooks the static CompositionTarget.Rendering event
             if (_hwndSource != null) { _hwndSource.RemoveHook(WndHook); _hwndSource = null; }
             // The ContextObject belongs to the host and outlives this preview, so a live
             // handler here would root the control and its FFT frames for the host's lifetime.

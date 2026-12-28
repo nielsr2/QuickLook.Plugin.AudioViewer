@@ -100,6 +100,11 @@ namespace QuickLook.Plugin.AudioViewer.Theming
                 Set("OverlayText", "#FFEDEDED");
                 Set("OverlayClose", "#FFCCCCCC");
                 Set("Playhead", "#FFFF5252");
+                Set("ControlBackground", "#FF383838");
+                Set("ControlHover", "#FF484848");
+                Set("ControlBorder", "#FF7A7A7A");
+                Set("Accent", "#FF4FC3F7");
+                Set("AccentText", "#FF1B1B1B");
             }
             else
             {
@@ -113,6 +118,11 @@ namespace QuickLook.Plugin.AudioViewer.Theming
                 Set("OverlayText", "#FF1B1B1B");
                 Set("OverlayClose", "#FF555555");
                 Set("Playhead", "#FFD32F2F");
+                Set("ControlBackground", "#FFFFFFFF");
+                Set("ControlHover", "#FFE4E4E4");
+                Set("ControlBorder", "#FF8A8A8A");
+                Set("Accent", "#FF0277BD");
+                Set("AccentText", "#FFFFFFFF");
             }
         }
 

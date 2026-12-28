@@ -9,33 +9,13 @@ namespace QuickLook.Plugin.AudioViewer.Tests
     /// </summary>
     public class SettingsPaneMetricsTests
     {
-        // A roomy 1440p-ish work area, and one short enough to force a shrink:
-        // the preferred 520px only fits while (work area - WorkAreaMargin) >= 520,
-        // i.e. up to a 660px work area.
         private const double BigScreen = 1380;
-        private const double SmallScreen = 600;
-
-        // The pane sizes to its expanded sections; the cap is how tall that may get.
-        // Never dragged: the whole usable work area, so expanded content is not cut short.
-        [Fact]
-        public void HeightCap_NeverDragged_IsTheUsableWorkArea()
-            => Assert.Equal(BigScreen - SettingsPaneMetrics.WorkAreaMargin,
-                            SettingsPaneMetrics.HeightCap(0, BigScreen));
-
-        // A dragged height is the user's own cap, still re-clamped to this screen.
-        [Fact]
-        public void HeightCap_Dragged_IsTheDraggedHeight()
-            => Assert.Equal(400, SettingsPaneMetrics.HeightCap(400, BigScreen));
-
-        [Fact]
-        public void HeightCap_DraggedOnABiggerScreen_ShrinksToThisOne()
-            => Assert.Equal(SmallScreen - SettingsPaneMetrics.WorkAreaMargin,
-                            SettingsPaneMetrics.HeightCap(1200, SmallScreen));
+        private const double SmallScreen = 400; // shorter than the default height plus its margin
 
         [Fact]
         public void Width_InRange_IsUnchanged()
         {
-            Assert.Equal(320, SettingsPaneMetrics.ClampWidth(320));
+            Assert.Equal(500, SettingsPaneMetrics.ClampWidth(500));
         }
 
         [Fact]
@@ -82,18 +62,17 @@ namespace QuickLook.Plugin.AudioViewer.Tests
         }
 
         [Fact]
-        public void DefaultHeight_OnALargeScreen_IsThePreferredHeight()
-        {
-            Assert.Equal(SettingsPaneMetrics.DefaultHeight,
-                         SettingsPaneMetrics.DefaultHeightFor(BigScreen));
-        }
+        public void Default_FitsAShortScreen()
+            => Assert.Equal(SmallScreen - SettingsPaneMetrics.WorkAreaMargin,
+                            SettingsPaneMetrics.ClampHeight(SettingsPaneMetrics.DefaultHeight, SmallScreen));
 
         [Fact]
-        public void DefaultHeight_OnAShortScreen_ShrinksToFit()
+        public void Limits_GrowWithTheTextSize_ButNotPastTheScreen()
         {
-            double h = SettingsPaneMetrics.DefaultHeightFor(SmallScreen);
-            Assert.True(h < SettingsPaneMetrics.DefaultHeight, "should shrink below the preferred height");
-            Assert.True(h <= SmallScreen, "must still fit the work area");
+            Assert.Equal(SettingsPaneMetrics.MinWidth * 1.25, SettingsPaneMetrics.ClampWidth(0, 1.25));
+            Assert.Equal(SettingsPaneMetrics.MinHeight * 1.25, SettingsPaneMetrics.ClampHeight(0, BigScreen, 1.25));
+            Assert.Equal(SmallScreen - SettingsPaneMetrics.WorkAreaMargin,
+                         SettingsPaneMetrics.ClampHeight(9999, SmallScreen, 2));
         }
 
         [Theory]

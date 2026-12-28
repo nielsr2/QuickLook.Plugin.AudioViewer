@@ -24,6 +24,8 @@
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="NAudio.Vorbis" Version="1.5.0" />
+    <!-- Managed Opus decoder; the Ogg container is parsed by our own OggOpusReader. -->
+    <PackageReference Include="Concentus" Version="2.2.3" />
     <!-- Embedded-tag reading (artist/title/album/cover art). LGPL-2.1; shipped as a
          separate unmodified DLL (dynamic linking). See THIRD-PARTY-NOTICES.md. -->
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
