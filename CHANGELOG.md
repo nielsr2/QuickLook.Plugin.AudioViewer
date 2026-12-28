@@ -6,31 +6,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-12-28
+
+Opus files now open, long files show a calm loading animation that turns into the spectrogram,
+and the settings window has been rebuilt.
+
 ### Added
-- Opus playback, waveform and spectrogram: `.opus` files, and Opus inside `.ogg`/`.oga`,
-  which used to fail to open. Mono, stereo and surround, with sample-accurate seeking. Opus
-  always decodes at 48 kHz; the file info also shows the original sample rate when it differed.
-- Loading animations while a file is analysed, following the real progress and the file's own
-  waveform. Settings → Loading offers Scanner, Pulse, Shimmer, Stardust,
-  Lissajous, Tape reels, Seismograph, Falling blocks, Cat on the line and Mic check; five that
-  turn into the finished spectrogram, in the colours of the selected colormap: Stretch, Prism,
-  Focus pull, Ridgelines and Embers; four quiet ones that do the same, faint and nearly still, on
-  the light or dark background: Horizon (default), Soft focus, Low hills and Settling dust; plus
-  Random and Off, which leaves just the status text.
-- `.m4b` audiobooks, `.mp2`, `.amr` voice recordings, and the `.aifc` extension.
+- **Opus:** `.opus` files, and Opus inside `.ogg`/`.oga`, which used to fail to open. Mono,
+  stereo and surround, with sample-accurate seeking. Opus always decodes at 48 kHz; the file info
+  also shows the original sample rate when it differed.
+- **More formats:** `.m4b` audiobooks, `.mp2`, `.amr` voice recordings, and the `.aifc` extension.
+- **Loading animations** that follow the real progress. The default, *Horizon*, is a thin line
+  that grows across the pane and fades into the finished spectrogram, tinted by your colormap in
+  both the light and the dark theme. **Settings → Loading** has 18 more, from quiet (Soft focus,
+  Low hills, Settling dust) to playful (Tape reels, Falling blocks, Cat on the line), plus Random
+  and Off. Quick files load before any animation appears.
 
 ### Changed
-- The settings window is rebuilt: categories on the left and one short page at a time instead of
-  a long list of collapsed sections, controls that follow the dark theme, and values next to the
-  Contrast and Gamma sliders. It reopens on the page you last used, works from the keyboard, and
-  several settings have plainer names.
+- **The settings window is rebuilt:** categories on the left and one short page at a time, instead
+  of a long list of collapsed sections. Its controls follow the dark theme, Contrast and Gamma show
+  their values, and several settings have plainer names. It reopens on the page you last used and
+  works from the keyboard.
 
 ### Fixed
-- Settings text is no longer cut off in a narrow window or with a larger Windows text size, and
-  is sharper at display scales such as 125 %. The window is sized for the monitor it is on.
-- The waveform and spectrogram keep one size from opening to finished. They used to shrink when
-  the rulers and colour legend appeared, and a scrollbar could show with nothing to scroll.
+- The waveform and spectrogram keep one size while loading. They used to shrink when the rulers
+  and colour legend appeared, and a scrollbar could show with nothing to scroll.
 - Contrast and Gamma are remembered. Opening any preview used to reset them to -40 dB and 0.3.
+- Settings text is no longer cut off in a narrow window or with a larger Windows text size, and is
+  sharper at display scales such as 125 %. The window is sized for the monitor it is on.
 - An `.ogg` file that could not be opened stayed locked, so it could not be deleted or moved.
 
 ## [1.7.0] — 2026-10-25
